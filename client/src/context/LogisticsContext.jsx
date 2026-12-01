@@ -18,8 +18,21 @@ export function LogisticsProvider({ children }) {
 
   const fetchOrders = useCallback(async () => {
     try {
-      const response = await apiClient.get('/orders');
-      setOrders(response?.data || response || []);
+      const firstPage = await apiClient.get('/orders?page=1&limit=100');
+      const items = firstPage?.data || firstPage || [];
+      const totalPages = firstPage?.meta?.totalPages || 1;
+
+      if (totalPages > 1) {
+        const remainingRequests = [];
+        for (let page = 2; page <= totalPages; page += 1) {
+          remainingRequests.push(apiClient.get(`/orders?page=${page}&limit=100`));
+        }
+        const remainingResponses = await Promise.all(remainingRequests);
+        const remainingItems = remainingResponses.flatMap((res) => res?.data || res || []);
+        setOrders([...items, ...remainingItems]);
+      } else {
+        setOrders(items);
+      }
     } catch (err) {
       setError(err.message);
     }
