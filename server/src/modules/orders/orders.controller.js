@@ -1,4 +1,5 @@
 import { ordersService } from './orders.service.js';
+import { geocodingService } from '../../services/geocoding.service.js';
 import { ApiResponse } from '../../common/responses/apiResponse.js';
 
 export class OrdersController {
@@ -6,6 +7,24 @@ export class OrdersController {
     try {
       const result = await ordersService.getOrders(req.query);
       return ApiResponse.ok(res, result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async geocode(req, res, next) {
+    try {
+      const result = await geocodingService.geocodeAddress(req.query.address);
+      return ApiResponse.ok(res, result, 'Address geocoded successfully');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async reverseGeocode(req, res, next) {
+    try {
+      const address = await geocodingService.reverseGeocode(req.query.lat, req.query.lng);
+      return ApiResponse.ok(res, { address }, 'Coordinates resolved to address');
     } catch (error) {
       next(error);
     }

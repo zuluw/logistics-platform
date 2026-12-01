@@ -1,5 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Modal, Button, Input } from '../../components/index.js';
+import { apiClient } from '../../api/client.js';
+import { MapPin, Search } from 'lucide-react';
 
 const EMPTY_FORM = {
   customerName: '',
@@ -18,6 +20,7 @@ export function CreateOrderModal({ isOpen, onClose, onSubmit, initialCoords, ord
   const [formData, setFormData] = useState(EMPTY_FORM);
   const [error, setError] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isGeocoding, setIsGeocoding] = useState(false);
 
   const isEditMode = Boolean(orderToEdit);
 
@@ -39,16 +42,58 @@ export function CreateOrderModal({ isOpen, onClose, onSubmit, initialCoords, ord
         status: orderToEdit.status || 'PENDING',
       });
     } else {
+      const hasInitialCoords = Boolean(initialCoords?.lat && initialCoords?.lng);
       setFormData({
         ...EMPTY_FORM,
-        latitude: initialCoords?.lat ? String(initialCoords.lat) : '',
-        longitude: initialCoords?.lng ? String(initialCoords.lng) : '',
+        latitude: hasInitialCoords ? String(initialCoords.lat) : '',
+        longitude: hasInitialCoords ? String(initialCoords.lng) : '',
       });
+
+      if (hasInitialCoords) {
+        setIsGeocoding(true);
+        apiClient
+          .get(`/orders/reverse-geocode?lat=${initialCoords.lat}&lng=${initialCoords.lng}`)
+          .then((res) => {
+            if (res?.address) {
+              setFormData((prev) => ({
+                ...prev,
+                deliveryAddress: prev.deliveryAddress || res.address,
+              }));
+            }
+          })
+          .catch(() => {})
+          .finally(() => {
+            setIsGeocoding(false);
+          });
+      }
     }
   }, [isOpen, orderToEdit, initialCoords]);
 
   const handleChange = (e) => {
     setFormData((prev) => ({ ...prev, [e.target.name]: e.target.value }));
+  };
+
+  const handleLookupCoords = async () => {
+    const address = formData.deliveryAddress.trim();
+    if (address.length < 3) {
+      setError('Enter at least 3 characters of the address to find coordinates');
+      return;
+    }
+
+    setError(null);
+    setIsGeocoding(true);
+    try {
+      const res = await apiClient.get(`/orders/geocode?address=${encodeURIComponent(address)}`);
+      setFormData((prev) => ({
+        ...prev,
+        latitude: String(res.latitude),
+        longitude: String(res.longitude),
+      }));
+    } catch (err) {
+      setError(err.message || 'Could not locate coordinates for this address');
+    } finally {
+      setIsGeocoding(false);
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -57,14 +102,37 @@ export function CreateOrderModal({ isOpen, onClose, onSubmit, initialCoords, ord
     setIsSubmitting(true);
 
     try {
+      const addressTrimmed = formData.deliveryAddress.trim();
+      const hasLat = formData.latitude.trim() !== '';
+      const hasLng = formData.longitude.trim() !== '';
+
+      if (hasLat !== hasLng) {
+        throw new Error('Please provide both latitude and longitude, or leave both empty to auto-detect from address');
+      }
+
+      if (!addressTrimmed && !hasLat) {
+        throw new Error('Please enter a delivery address or coordinates');
+      }
+
+      const latNum = hasLat ? Number(formData.latitude) : null;
+      const lngNum = hasLng ? Number(formData.longitude) : null;
+
+      if (hasLat && (isNaN(latNum) || latNum < -90 || latNum > 90)) {
+        throw new Error('Latitude must be between -90 and 90');
+      }
+
+      if (hasLng && (isNaN(lngNum) || lngNum < -180 || lngNum > 180)) {
+        throw new Error('Longitude must be between -180 and 180');
+      }
+
       const payload = {
         customerName: formData.customerName.trim(),
         customerPhone: formData.customerPhone.trim(),
-        deliveryAddress: formData.deliveryAddress.trim(),
+        deliveryAddress: addressTrimmed || null,
         weightKg: Number(formData.weightKg),
         volumeM3: Number(formData.volumeM3),
-        latitude: Number(formData.latitude),
-        longitude: Number(formData.longitude),
+        latitude: latNum,
+        longitude: lngNum,
         timeWindowStart: formData.timeWindowStart || null,
         timeWindowEnd: formData.timeWindowEnd || null,
       };
@@ -73,8 +141,8 @@ export function CreateOrderModal({ isOpen, onClose, onSubmit, initialCoords, ord
         payload.status = formData.status;
       }
 
-      if (!payload.customerName || !payload.customerPhone || !payload.deliveryAddress) {
-        throw new Error('Please fill in all required customer details');
+      if (!payload.customerName || !payload.customerPhone) {
+        throw new Error('Please fill in customer name and phone');
       }
 
       if (isNaN(payload.weightKg) || payload.weightKg <= 0) {
@@ -83,14 +151,6 @@ export function CreateOrderModal({ isOpen, onClose, onSubmit, initialCoords, ord
 
       if (isNaN(payload.volumeM3) || payload.volumeM3 <= 0) {
         throw new Error('Volume must be a positive number');
-      }
-
-      if (isNaN(payload.latitude) || payload.latitude < -90 || payload.latitude > 90) {
-        throw new Error('Latitude must be between -90 and 90');
-      }
-
-      if (isNaN(payload.longitude) || payload.longitude < -180 || payload.longitude > 180) {
-        throw new Error('Longitude must be between -180 and 180');
       }
 
       await onSubmit(payload, orderToEdit?.id || null);
@@ -119,7 +179,10 @@ export function CreateOrderModal({ isOpen, onClose, onSubmit, initialCoords, ord
 
         {!isEditMode && initialCoords && (
           <div className="rounded-lg bg-indigo-50 border border-indigo-200 p-2.5 text-xs text-indigo-700 flex items-center justify-between">
-            <span>Coordinates captured from map click</span>
+            <span className="flex items-center gap-1.5">
+              <MapPin className="h-3.5 w-3.5" />
+              <span>Coordinates captured from map click</span>
+            </span>
             <span className="font-mono">{initialCoords.lat}, {initialCoords.lng}</span>
           </div>
         )}
@@ -144,14 +207,30 @@ export function CreateOrderModal({ isOpen, onClose, onSubmit, initialCoords, ord
           />
         </div>
 
-        <Input
-          label="Delivery Address"
-          name="deliveryAddress"
-          placeholder="10 Independence Ave, Minsk"
-          value={formData.deliveryAddress}
-          onChange={handleChange}
-          required
-        />
+        <div className="space-y-1.5">
+          <div className="flex items-end gap-2">
+            <div className="flex-1">
+              <Input
+                label="Delivery Address (Auto-detects coordinates if left blank below)"
+                name="deliveryAddress"
+                placeholder={isGeocoding ? 'Resolving address from map...' : 'Minsk, Nezavisimosti Ave 10'}
+                value={formData.deliveryAddress}
+                onChange={handleChange}
+              />
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleLookupCoords}
+              isLoading={isGeocoding}
+              className="shrink-0 h-[38px] gap-1.5 text-xs"
+              title="Find coordinates by address"
+            >
+              <Search className="h-3.5 w-3.5" />
+              <span>Find Coords</span>
+            </Button>
+          </div>
+        </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           <Input
@@ -179,25 +258,23 @@ export function CreateOrderModal({ isOpen, onClose, onSubmit, initialCoords, ord
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           <Input
-            label="Latitude"
+            label="Latitude (Optional)"
             name="latitude"
             type="number"
             step="0.000001"
-            placeholder="53.8961"
+            placeholder="Auto-filled from address"
             value={formData.latitude}
             onChange={handleChange}
-            required
           />
 
           <Input
-            label="Longitude"
+            label="Longitude (Optional)"
             name="longitude"
             type="number"
             step="0.000001"
-            placeholder="27.5503"
+            placeholder="Auto-filled from address"
             value={formData.longitude}
             onChange={handleChange}
-            required
           />
         </div>
 
@@ -244,7 +321,7 @@ export function CreateOrderModal({ isOpen, onClose, onSubmit, initialCoords, ord
           <Button variant="outline" type="button" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" isLoading={isSubmitting}>
+          <Button variant="primary" type="submit" isLoading={isSubmitting || isGeocoding}>
             {isEditMode ? 'Save Changes' : 'Create Order'}
           </Button>
         </div>

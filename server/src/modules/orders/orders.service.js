@@ -1,5 +1,6 @@
 import { prisma } from '../../config/prisma.js';
 import { ApiError } from '../../common/errors/apiError.js';
+import { geocodingService } from '../../services/geocoding.service.js';
 
 export class OrdersService {
   async getOrders({ page, limit, status, search, sortBy, order }) {
@@ -53,9 +54,35 @@ export class OrdersService {
   }
 
   async createOrder(data) {
+    let deliveryAddress = data.deliveryAddress?.trim() || '';
+    let latitude = data.latitude;
+    let longitude = data.longitude;
+
+    const hasCoords =
+      latitude !== null &&
+      latitude !== undefined &&
+      longitude !== null &&
+      longitude !== undefined;
+
+    if (deliveryAddress && !hasCoords) {
+      const geo = await geocodingService.geocodeAddress(deliveryAddress);
+      latitude = geo.latitude;
+      longitude = geo.longitude;
+    } else if (!deliveryAddress && hasCoords) {
+      deliveryAddress = await geocodingService.reverseGeocode(latitude, longitude);
+    }
+
     return prisma.order.create({
       data: {
-        ...data,
+        customerName: data.customerName,
+        customerPhone: data.customerPhone,
+        deliveryAddress,
+        latitude,
+        longitude,
+        weightKg: data.weightKg,
+        volumeM3: data.volumeM3,
+        timeWindowStart: data.timeWindowStart || null,
+        timeWindowEnd: data.timeWindowEnd || null,
         status: 'PENDING',
       },
     });
@@ -68,9 +95,19 @@ export class OrdersService {
       throw ApiError.badRequest('Cannot edit an order that is already assigned to a route');
     }
 
+    const payload = { ...data };
+
+    const coordsCleared = payload.latitude === null && payload.longitude === null;
+    if (coordsCleared && (payload.deliveryAddress || order.deliveryAddress)) {
+      const targetAddress = payload.deliveryAddress || order.deliveryAddress;
+      const geo = await geocodingService.geocodeAddress(targetAddress);
+      payload.latitude = geo.latitude;
+      payload.longitude = geo.longitude;
+    }
+
     return prisma.order.update({
       where: { id },
-      data,
+      data: payload,
     });
   }
 
