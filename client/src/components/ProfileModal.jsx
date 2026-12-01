@@ -90,12 +90,33 @@ export function ProfileModal({ isOpen, onClose }) {
     e.preventDefault();
     setProfileError(null);
     setProfileMessage(null);
+
+    const trimmedName = fullName.trim();
+    const trimmedPhone = phone ? phone.trim() : '';
+
+    if (trimmedName.length < 2 || !/\p{L}/u.test(trimmedName)) {
+      setProfileError('Full name must be at least 2 characters and contain at least one letter');
+      return;
+    }
+
+    if (trimmedPhone) {
+      const phoneDigitsCount = trimmedPhone.replace(/\D/g, '').length;
+      if (
+        !/^\+?[\d\s\-()]{7,20}$/.test(trimmedPhone) ||
+        phoneDigitsCount < 7 ||
+        phoneDigitsCount > 15
+      ) {
+        setProfileError('Please enter a valid phone number (7-15 digits, e.g. +375291234567)');
+        return;
+      }
+    }
+
     setIsUpdatingProfile(true);
 
     try {
       const updated = await apiClient.patch('/auth/profile', {
-        fullName: fullName.trim(),
-        phone: phone ? phone.trim() : null,
+        fullName: trimmedName,
+        phone: trimmedPhone || null,
       });
       updateUser(updated);
       setProfileMessage('Profile details updated successfully');

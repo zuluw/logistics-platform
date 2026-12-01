@@ -64,6 +64,64 @@ describe('Routes Module API', () => {
     expect(res.body.message).toContain('exceeds vehicle capacity');
   });
 
+  it('POST /api/routes/calculate returns 400 Bad Request when total cargo volume exceeds vehicle volume capacity', async () => {
+    const vehicleId = '123e4567-e89b-12d3-a456-426614174010';
+    const orderId = '123e4567-e89b-12d3-a456-426614174020';
+
+    vi.spyOn(prisma.vehicle, 'findUnique').mockResolvedValue({
+      id: vehicleId,
+      brand: 'Compact Van',
+      licensePlate: '5555-AX-7',
+      capacityKg: 2000,
+      volumeM3: 5.0,
+      status: 'AVAILABLE',
+      currentDriverId: driverId,
+    });
+
+    vi.spyOn(prisma.order, 'findMany').mockResolvedValue([
+      {
+        id: orderId,
+        customerName: 'Bulky Cargo Customer',
+        customerPhone: '+375299990000',
+        deliveryAddress: '1 Heavy Industrial St, Minsk',
+        latitude: 53.91,
+        longitude: 27.56,
+        weightKg: 300,
+        volumeM3: 6.5,
+        status: 'PENDING',
+      },
+    ]);
+
+    const res = await request(app)
+      .post('/api/routes/calculate')
+      .set('Authorization', `Bearer ${dispatcherToken}`)
+      .send({
+        vehicleId,
+        orderIds: [orderId],
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.success).toBe(false);
+    expect(res.body.message).toContain('exceeds vehicle volume capacity');
+  });
+
+  it('POST /api/routes/calculate returns 400 Bad Request when duplicate orderIds are provided', async () => {
+    const vehicleId = '123e4567-e89b-12d3-a456-426614174010';
+    const orderId = '123e4567-e89b-12d3-a456-426614174020';
+
+    const res = await request(app)
+      .post('/api/routes/calculate')
+      .set('Authorization', `Bearer ${dispatcherToken}`)
+      .send({
+        vehicleId,
+        orderIds: [orderId, orderId],
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.success).toBe(false);
+    expect(res.body.message).toContain('Duplicate order IDs are not allowed');
+  });
+
   it('GET /api/routes/my returns 200 and active route for authenticated driver', async () => {
     const mockActiveRoute = {
       id: '123e4567-e89b-12d3-a456-426614174030',
@@ -158,6 +216,46 @@ describe('Routes Module API', () => {
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
     expect(res.body.data.vehicleId).toBe(newVehicleId);
+  });
+
+  it('PATCH /api/routes/:id/vehicle returns 400 when route volume exceeds new vehicle volume capacity', async () => {
+    const routeId = '123e4567-e89b-12d3-a456-426614174030';
+    const oldVehicleId = '123e4567-e89b-12d3-a456-426614174010';
+    const newVehicleId = '123e4567-e89b-12d3-a456-426614174099';
+
+    vi.spyOn(prisma.route, 'findUnique').mockResolvedValueOnce({
+      id: routeId,
+      vehicleId: oldVehicleId,
+      driverId,
+      routePoints: [
+        {
+          id: '123e4567-e89b-12d3-a456-426614174040',
+          order: {
+            id: '123e4567-e89b-12d3-a456-426614174020',
+            weightKg: 300,
+            volumeM3: 10.0,
+          },
+        },
+      ],
+    });
+
+    vi.spyOn(prisma.vehicle, 'findUnique').mockResolvedValue({
+      id: newVehicleId,
+      brand: 'Small Van',
+      licensePlate: '9999-AX-7',
+      capacityKg: 1500,
+      volumeM3: 8.0,
+      status: 'AVAILABLE',
+    });
+
+    const res = await request(app)
+      .patch(`/api/routes/${routeId}/vehicle`)
+      .set('Authorization', `Bearer ${dispatcherToken}`)
+      .send({ vehicleId: newVehicleId });
+
+    expect(res.status).toBe(400);
+    expect(res.body.success).toBe(false);
+    expect(res.body.message).toContain('exceeds new vehicle volume capacity');
   });
 
   it('PATCH /api/routes/:id/points/:pointId completes route and frees vehicle when last stop is cancelled', async () => {
