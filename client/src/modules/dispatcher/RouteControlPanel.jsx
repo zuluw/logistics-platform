@@ -39,13 +39,17 @@ export function RouteControlPanel({
   const totalWeight = selectedOrders.reduce((sum, o) => sum + (Number(o.weightKg) || 0), 0);
   const totalVolume = selectedOrders.reduce((sum, o) => sum + (Number(o.volumeM3) || 0), 0);
   const capacity = selectedVehicle ? selectedVehicle.capacityKg : 0;
+  const volumeCapacity = selectedVehicle ? selectedVehicle.volumeM3 : 0;
   const weightPercentage = capacity > 0 ? Math.round((totalWeight / capacity) * 100) : 0;
+  const volumePercentage = volumeCapacity > 0 ? Math.round((totalVolume / volumeCapacity) * 100) : 0;
   const isOverweight = capacity > 0 && totalWeight > capacity;
+  const isOvervolume = volumeCapacity > 0 && totalVolume > volumeCapacity;
 
   const canOptimize =
     selectedVehicle &&
     selectedOrders.length > 0 &&
     !isOverweight &&
+    !isOvervolume &&
     selectedVehicle.status === 'AVAILABLE';
 
   const effectiveDriverId = selectedDriverId || selectedVehicle?.currentDriverId || selectedVehicle?.currentDriver?.id;
@@ -227,10 +231,46 @@ export function RouteControlPanel({
             </div>
           </div>
 
+          <div className="space-y-1.5 pt-1 border-t border-slate-200/70">
+            <div className="flex items-center justify-between text-[11px] text-slate-500">
+              <span>Cargo volume</span>
+              <span className={isOvervolume ? 'font-bold text-rose-600' : 'font-bold text-slate-700'}>
+                {totalVolume.toFixed(1)} / {volumeCapacity} m<sup>3</sup>
+              </span>
+            </div>
+
+            <div className="w-full bg-slate-200 rounded-full h-2 overflow-hidden">
+              <div
+                className={`h-2 rounded-full transition-all ${
+                  isOvervolume
+                    ? 'bg-rose-500'
+                    : volumePercentage > 85
+                    ? 'bg-amber-500'
+                    : 'bg-indigo-600'
+                }`}
+                style={{ width: `${Math.min(volumePercentage, 100)}%` }}
+              />
+            </div>
+
+            <div className="flex items-center justify-between text-[11px] text-slate-500">
+              <span>Volume utilization</span>
+              <span className={isOvervolume ? 'font-bold text-rose-600' : 'font-medium'}>
+                {volumePercentage}%
+              </span>
+            </div>
+          </div>
+
           {isOverweight && (
             <div className="text-xs text-rose-600 font-medium flex items-center gap-1.5">
-              <AlertTriangle className="h-3.5 w-3.5" />
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
               <span>Weight limit exceeded! Remove some orders.</span>
+            </div>
+          )}
+
+          {isOvervolume && (
+            <div className="text-xs text-rose-600 font-medium flex items-center gap-1.5">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+              <span>Volume limit exceeded! Remove some orders.</span>
             </div>
           )}
 

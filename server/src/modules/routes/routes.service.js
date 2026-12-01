@@ -61,6 +61,13 @@ async function resolveAndValidate(vehicleId, orderIds) {
     );
   }
 
+  const totalVolume = orders.reduce((sum, o) => sum + o.volumeM3, 0);
+  if (totalVolume > vehicle.volumeM3) {
+    throw ApiError.badRequest(
+      `Total order volume (${totalVolume.toFixed(2)} m3) exceeds vehicle volume capacity (${vehicle.volumeM3} m3)`,
+    );
+  }
+
   return { vehicle, orders };
 }
 
@@ -290,6 +297,11 @@ export class RoutesService {
   async reassignRouteVehicle(routeId, newVehicleId) {
     const route = await prisma.route.findUnique({
       where: { id: routeId },
+      include: {
+        routePoints: {
+          include: { order: true },
+        },
+      },
     });
 
     if (!route) {
@@ -314,6 +326,23 @@ export class RoutesService {
 
     if (newVehicle.status !== 'AVAILABLE') {
       throw ApiError.badRequest('New vehicle is not available');
+    }
+
+    const routeOrders = (route.routePoints || []).map((p) => p.order).filter(Boolean);
+    if (routeOrders.length > 0) {
+      const totalWeight = routeOrders.reduce((sum, o) => sum + (o.weightKg || 0), 0);
+      if (typeof newVehicle.capacityKg === 'number' && totalWeight > newVehicle.capacityKg) {
+        throw ApiError.badRequest(
+          `Total route weight (${totalWeight.toFixed(2)} kg) exceeds new vehicle capacity (${newVehicle.capacityKg} kg)`,
+        );
+      }
+
+      const totalVolume = routeOrders.reduce((sum, o) => sum + (o.volumeM3 || 0), 0);
+      if (typeof newVehicle.volumeM3 === 'number' && totalVolume > newVehicle.volumeM3) {
+        throw ApiError.badRequest(
+          `Total route volume (${totalVolume.toFixed(2)} m3) exceeds new vehicle volume capacity (${newVehicle.volumeM3} m3)`,
+        );
+      }
     }
 
     await prisma.$transaction(async (tx) => {

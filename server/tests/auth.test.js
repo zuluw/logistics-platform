@@ -78,6 +78,21 @@ describe('Auth Module API', () => {
     expect(res.body.errors).toBeDefined();
   });
 
+  it('POST /api/auth/register returns 400 when phone format is invalid', async () => {
+    const res = await request(app)
+      .post('/api/auth/register')
+      .send({
+        email: 'newuser@logistics.by',
+        password: 'password123',
+        fullName: 'Alexander Mikhalkov',
+        phone: 'prikol',
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.success).toBe(false);
+    expect(res.body.message).toContain('Phone number');
+  });
+
   it('PATCH /api/auth/profile updates profile and returns 200', async () => {
     vi.spyOn(prisma.user, 'update').mockResolvedValue({
       id: 'mock-user-id',
@@ -100,6 +115,20 @@ describe('Auth Module API', () => {
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
     expect(res.body.data.fullName).toBe('Alexander M.');
+  });
+
+  it('PATCH /api/auth/profile returns 400 when phone format is invalid', async () => {
+    const res = await request(app)
+      .patch('/api/auth/profile')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        fullName: 'Alexander M.',
+        phone: 'prikol',
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.success).toBe(false);
+    expect(res.body.message).toContain('Phone number');
   });
 
   it('POST /api/auth/change-password updates password successfully', async () => {
@@ -226,6 +255,18 @@ describe('Auth Module API', () => {
       .post('/api/auth/reset-password')
       .send({
         token: 'invalid-token',
+        newPassword: 'brandNewPassword123',
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.success).toBe(false);
+  });
+
+  it('POST /api/auth/reset-password returns 400 when access token is passed instead of reset token', async () => {
+    const res = await request(app)
+      .post('/api/auth/reset-password')
+      .send({
+        token,
         newPassword: 'brandNewPassword123',
       });
 

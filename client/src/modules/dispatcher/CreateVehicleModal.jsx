@@ -75,19 +75,24 @@ export function CreateVehicleModal({ isOpen, onClose, onSuccess, vehicleToEdit =
         payload.status = formData.status;
       }
 
-      if (!payload.brand || payload.brand.length < 2) {
-        throw new Error('Vehicle brand must be at least 2 characters long');
+      if (!payload.brand || payload.brand.length < 2 || !/\p{L}/u.test(payload.brand)) {
+        throw new Error('Vehicle brand must be at least 2 characters and contain at least one letter');
       }
 
-      if (!payload.licensePlate || payload.licensePlate.length < 3) {
-        throw new Error('License plate must be at least 3 characters long');
+      if (
+        !payload.licensePlate ||
+        !/^[A-Za-zА-Яа-яЁё0-9\-\s]{3,20}$/.test(payload.licensePlate) ||
+        !/[A-Za-zА-Яа-яЁё]/.test(payload.licensePlate) ||
+        !/\d/.test(payload.licensePlate)
+      ) {
+        throw new Error('License plate must be 3-20 characters and contain both letters and digits');
       }
 
-      if (isNaN(payload.capacityKg) || payload.capacityKg <= 0) {
+      if (!Number.isFinite(payload.capacityKg) || payload.capacityKg <= 0) {
         throw new Error('Payload capacity must be a positive number');
       }
 
-      if (isNaN(payload.volumeM3) || payload.volumeM3 <= 0) {
+      if (!Number.isFinite(payload.volumeM3) || payload.volumeM3 <= 0) {
         throw new Error('Cargo volume must be a positive number');
       }
 

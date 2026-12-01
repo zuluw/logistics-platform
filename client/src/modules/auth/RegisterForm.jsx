@@ -22,13 +22,40 @@ export function RegisterForm() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError(null);
+
+    const trimmedName = formData.fullName.trim();
+    const trimmedEmail = formData.email.trim();
+    const trimmedPhone = formData.phone.trim();
+
+    if (trimmedName.length < 2 || !/\p{L}/u.test(trimmedName)) {
+      setError('Full name must be at least 2 characters and contain at least one letter');
+      return;
+    }
+
+    if (trimmedPhone) {
+      const phoneDigitsCount = trimmedPhone.replace(/\D/g, '').length;
+      if (
+        !/^\+?[\d\s\-()]{7,20}$/.test(trimmedPhone) ||
+        phoneDigitsCount < 7 ||
+        phoneDigitsCount > 15
+      ) {
+        setError('Please enter a valid phone number (7-15 digits, e.g. +375291234567)');
+        return;
+      }
+    }
+
+    if (formData.password.length < 6) {
+      setError('Password must be at least 6 characters long');
+      return;
+    }
+
     setIsLoading(true);
 
     try {
       await register({
-        fullName: formData.fullName.trim(),
-        email: formData.email.trim(),
-        phone: formData.phone.trim() || null,
+        fullName: trimmedName,
+        email: trimmedEmail,
+        phone: trimmedPhone || null,
         password: formData.password,
         role: formData.role,
       });

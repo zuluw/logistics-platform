@@ -37,7 +37,7 @@ export class AuthService {
         passwordHash,
         fullName,
         role,
-        phone: phone || null,
+        phone: phone && phone.trim() ? phone.trim() : null,
       },
       select: {
         id: true,
@@ -129,7 +129,7 @@ export class AuthService {
       data.fullName = fullName.trim();
     }
     if (phone !== undefined) {
-      data.phone = phone ? phone.trim() : null;
+      data.phone = phone && phone.trim() ? phone.trim() : null;
     }
 
     const updatedUser = await prisma.user.update({
@@ -216,7 +216,7 @@ export class AuthService {
       throw ApiError.badRequest('Invalid or expired reset token');
     }
 
-    if (!payload?.id) {
+    if (!payload?.id || payload.type !== 'password_reset') {
       throw ApiError.badRequest('Invalid reset token');
     }
 
