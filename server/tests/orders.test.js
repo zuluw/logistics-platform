@@ -53,6 +53,40 @@ describe('Orders Module API', () => {
     expect(res.body.data.meta.total).toBe(1);
   });
 
+  it('GET /api/orders?page=1&limit=100 returns more than 10 orders when requested', async () => {
+    const mockOrders = Array.from({ length: 15 }, (_, index) => ({
+      id: `123e4567-e89b-12d3-a456-4266141741${String(index).padStart(2, '0')}`,
+      customerName: `Customer ${index + 1}`,
+      customerPhone: '+375293330011',
+      deliveryAddress: `${index + 1} Independence Ave, Minsk`,
+      latitude: 53.8961,
+      longitude: 27.5503,
+      weightKg: 120,
+      volumeM3: 0.8,
+      status: 'PENDING',
+      createdAt: new Date(),
+    }));
+
+    const findManySpy = vi.spyOn(prisma.order, 'findMany').mockResolvedValue(mockOrders);
+    vi.spyOn(prisma.order, 'count').mockResolvedValue(15);
+
+    const res = await request(app)
+      .get('/api/orders?page=1&limit=100')
+      .set('Authorization', `Bearer ${dispatcherToken}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.data.data).toHaveLength(15);
+    expect(res.body.data.meta.total).toBe(15);
+    expect(res.body.data.meta.limit).toBe(100);
+    expect(findManySpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        skip: 0,
+        take: 100,
+      })
+    );
+  });
+
   it('POST /api/orders returns 400 Bad Request when weightKg is negative', async () => {
     const res = await request(app)
       .post('/api/orders')

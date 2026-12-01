@@ -18,6 +18,43 @@ describe('Vehicles Module API', () => {
     vi.restoreAllMocks();
   });
 
+  it('GET /api/vehicles returns 200 with all vehicles without a 10-item limit', async () => {
+    const mockVehicles = Array.from({ length: 12 }, (_, index) => ({
+      id: `123e4567-e89b-12d3-a456-4266141740${String(index).padStart(2, '0')}`,
+      brand: `Vehicle ${index + 1}`,
+      licensePlate: `10${String(index).padStart(2, '0')}-AX-7`,
+      capacityKg: 1500,
+      volumeM3: 12,
+      status: 'AVAILABLE',
+      currentDriverId: null,
+      currentDriver: null,
+    }));
+
+    const findManySpy = vi.spyOn(prisma.vehicle, 'findMany').mockResolvedValue(mockVehicles);
+
+    const res = await request(app)
+      .get('/api/vehicles')
+      .set('Authorization', `Bearer ${dispatcherToken}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.data).toHaveLength(12);
+    expect(findManySpy).toHaveBeenCalledWith({
+      where: {},
+      include: {
+        currentDriver: {
+          select: {
+            id: true,
+            fullName: true,
+            email: true,
+            phone: true,
+          },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  });
+
   it('GET /api/vehicles/drivers returns 200 with list of available drivers', async () => {
     vi.spyOn(prisma.user, 'findMany').mockResolvedValue([
       {

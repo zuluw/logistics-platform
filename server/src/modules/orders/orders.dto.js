@@ -138,7 +138,7 @@ export const updateOrderSchema = z
 
 export const queryOrderSchema = z.object({
   page: z.coerce.number().int().positive().default(1),
-  limit: z.coerce.number().int().positive().max(100).default(10),
+  limit: z.coerce.number().int().positive().max(500).default(100),
   status: z.enum(['PENDING', 'ASSIGNED', 'IN_TRANSIT', 'DELIVERED', 'CANCELLED']).optional(),
   search: z.string().optional(),
   sortBy: z.enum(['createdAt', 'customerName', 'status', 'weightKg', 'volumeM3']).default('createdAt'),
