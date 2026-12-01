@@ -11,6 +11,7 @@ import {
   RefreshCw,
   Phone,
   CheckCircle2,
+  AlertCircle,
   Crosshair,
   List,
   Map as MapIcon,
@@ -96,6 +97,10 @@ export function DriverDashboard() {
     ).length;
   }, [sortedPoints]);
 
+  const cancelledStops = useMemo(() => {
+    return sortedPoints.filter((p) => p.order?.status === 'CANCELLED').length;
+  }, [sortedPoints]);
+
   const progressPercentage = totalStops > 0 ? Math.round((deliveredStops / totalStops) * 100) : 0;
 
   const upcomingStops = useMemo(() => {
@@ -138,7 +143,6 @@ export function DriverDashboard() {
     }
     return [];
   }, [activeRoute?.polylineGeometry, sortedPoints]);
-
 
   const routeSteps = useMemo(() => {
     if (Array.isArray(activeRoute?.steps) && activeRoute.steps.length > 0) {
@@ -772,12 +776,43 @@ export function DriverDashboard() {
                 )}
               </div>
             ) : (
-              <div className="bg-zinc-50 border border-zinc-200 rounded-xl p-5 text-center space-y-2">
-                <CheckCircle2 className="h-8 w-8 text-zinc-900 mx-auto" />
-                <h3 className="text-sm font-bold text-zinc-900">All Stops Completed</h3>
-                <p className="text-xs text-zinc-500">
-                  All customer orders for this route have been delivered.
-                </p>
+              <div className="bg-zinc-50 border border-zinc-200 rounded-xl p-5 text-center space-y-2.5">
+                {deliveredStops === 0 && cancelledStops > 0 ? (
+                  <>
+                    <AlertCircle className="h-8 w-8 text-amber-600 mx-auto" />
+                    <h3 className="text-sm font-bold text-zinc-900">Route Cancelled</h3>
+                    <p className="text-xs text-zinc-500">
+                      All delivery stops were cancelled. Your vehicle is now available.
+                    </p>
+                  </>
+                ) : cancelledStops > 0 ? (
+                  <>
+                    <CheckCircle2 className="h-8 w-8 text-zinc-900 mx-auto" />
+                    <h3 className="text-sm font-bold text-zinc-900">Route Closed</h3>
+                    <p className="text-xs text-zinc-500">
+                      {deliveredStops} stops delivered, {cancelledStops} cancelled. Your vehicle is now available.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 className="h-8 w-8 text-zinc-900 mx-auto" />
+                    <h3 className="text-sm font-bold text-zinc-900">All Stops Completed</h3>
+                    <p className="text-xs text-zinc-500">
+                      All customer orders for this route have been delivered.
+                    </p>
+                  </>
+                )}
+
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleRefresh}
+                  isLoading={isRefreshing}
+                  className="gap-1.5 mx-auto border-zinc-300 bg-white"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  <span>Check for New Route</span>
+                </Button>
               </div>
             )}
 

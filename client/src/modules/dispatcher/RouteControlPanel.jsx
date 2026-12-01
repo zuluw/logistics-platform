@@ -10,16 +10,19 @@ export function RouteControlPanel({
   previewRoute = null,
   isCalculating = false,
   isCreating = false,
+  cancellingRouteId = null,
   error = null,
   routes = [],
   lastCreatedRoute = null,
   onDismissCreatedRoute,
   onCalculateRoute,
   onCreateRoute,
+  onCancelRoute,
   onClearPreview,
 }) {
   const [drivers, setDrivers] = useState([]);
   const [selectedDriverId, setSelectedDriverId] = useState('');
+  const [confirmResetRouteId, setConfirmResetRouteId] = useState(null);
 
   useEffect(() => {
     apiClient
@@ -54,6 +57,16 @@ export function RouteControlPanel({
     !isCreating;
 
   const activeRoutesList = (routes || []).filter((r) => r.status === 'ACTIVE');
+  const cancelledRoutesList = (routes || []).filter(
+    (r) =>
+      r.status === 'COMPLETED' &&
+      (r.routePoints || []).some((p) => p.order?.status === 'CANCELLED')
+  );
+
+  const handleConfirmReset = async (routeId) => {
+    await onCancelRoute?.(routeId);
+    setConfirmResetRouteId(null);
+  };
 
   return (
     <div className="flex flex-col h-full bg-white border-r border-slate-200">
@@ -350,43 +363,201 @@ export function RouteControlPanel({
             </div>
 
             <div className="space-y-2.5">
-              {activeRoutesList.map((route) => (
-                <div
-                  key={route.id}
-                  className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-2 transition-all hover:border-slate-300"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-900 truncate">
-                      {route.vehicle ? `${route.vehicle.brand} (${route.vehicle.licensePlate})` : 'Assigned Fleet'}
-                    </span>
-                    <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-emerald-100 text-emerald-700 border border-emerald-200 shrink-0">
-                      {route.status}
-                    </span>
-                  </div>
+              {activeRoutesList.map((route) => {
+                const isConfirming = confirmResetRouteId === route.id;
+                const isCancelling = cancellingRouteId === route.id;
 
-                  <div className="text-[11px] text-slate-600 space-y-0.5">
-                    <div>
-                      Driver: <span className="font-semibold text-slate-800">{route.driver?.fullName || 'Unassigned'}</span>
-                    </div>
-                    <div className="flex items-center justify-between text-slate-500 pt-0.5">
-                      <span>{Number(route.totalDistanceKm || 0).toFixed(1)} km &bull; {route.totalDurationMin} min</span>
-                      <span>{(route.routePoints || []).length} stops</span>
-                    </div>
-                  </div>
-
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="w-full gap-1.5 text-xs text-slate-700 hover:text-slate-900 bg-white"
-                    onClick={() => printWaybill(route)}
-                    title="Print Waybill (PDF)"
+                return (
+                  <div
+                    key={route.id}
+                    className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-2 transition-all hover:border-slate-300"
                   >
-                    <Printer className="h-3.5 w-3.5 text-slate-500" />
-                    <span>Print Waybill</span>
-                  </Button>
-                </div>
-              ))}
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-slate-900 truncate">
+                        {route.vehicle ? `${route.vehicle.brand} (${route.vehicle.licensePlate})` : 'Assigned Fleet'}
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-emerald-100 text-emerald-700 border border-emerald-200 shrink-0">
+                        {route.status}
+                      </span>
+                    </div>
+
+                    <div className="text-[11px] text-slate-600 space-y-0.5">
+                      <div>
+                        Driver: <span className="font-semibold text-slate-800">{route.driver?.fullName || 'Unassigned'}</span>
+                      </div>
+                      <div className="flex items-center justify-between text-slate-500 pt-0.5">
+                        <span>{Number(route.totalDistanceKm || 0).toFixed(1)} km &bull; {route.totalDurationMin} min</span>
+                        <span>{(route.routePoints || []).length} stops</span>
+                      </div>
+                    </div>
+
+                    {isConfirming ? (
+                      <div className="p-2.5 bg-white border border-rose-200 rounded-md space-y-2">
+                        <p className="text-[11px] text-slate-700 font-medium">
+                          Reset this route? Vehicle will become AVAILABLE and undelivered orders will return to PENDING.
+                        </p>
+                        <div className="flex items-center gap-1.5">
+                          <Button
+                            type="button"
+                            variant="danger"
+                            size="sm"
+                            isLoading={isCancelling}
+                            onClick={() => handleConfirmReset(route.id)}
+                            className="flex-1 text-xs py-1"
+                          >
+                            Confirm Reset
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={isCancelling}
+                            onClick={() => setConfirmResetRouteId(null)}
+                            className="text-xs py-1 bg-white"
+                          >
+                            Cancel
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-1.5">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="flex-1 gap-1.5 text-xs text-slate-700 hover:text-slate-900 bg-white"
+                          onClick={() => printWaybill(route)}
+                          title="Print Waybill (PDF)"
+                        >
+                          <Printer className="h-3.5 w-3.5 text-slate-500" />
+                          <span>Print Waybill</span>
+                        </Button>
+
+                        {onCancelRoute && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            isLoading={isCancelling}
+                            className="gap-1.5 text-xs border-rose-200 text-rose-700 hover:bg-rose-50 bg-white"
+                            onClick={() => setConfirmResetRouteId(route.id)}
+                            title="Cancel and Reset Route"
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" />
+                            <span>Reset Route</span>
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {cancelledRoutesList.length > 0 && (
+          <div className="space-y-3 pt-3 border-t border-slate-200">
+            <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-amber-700">
+              <div className="flex items-center gap-1.5">
+                <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
+                <span>Routes with Cancelled Stops ({cancelledRoutesList.length})</span>
+              </div>
+            </div>
+
+            <div className="space-y-2.5">
+              {cancelledRoutesList.map((route) => {
+                const isConfirming = confirmResetRouteId === route.id;
+                const isCancelling = cancellingRouteId === route.id;
+                const cancelledCount = (route.routePoints || []).filter(
+                  (p) => p.order?.status === 'CANCELLED'
+                ).length;
+
+                return (
+                  <div
+                    key={route.id}
+                    className="rounded-lg border border-amber-200 bg-amber-50/40 p-3 space-y-2"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-slate-900 truncate">
+                        {route.vehicle ? `${route.vehicle.brand} (${route.vehicle.licensePlate})` : 'Assigned Fleet'}
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-amber-100 text-amber-800 border border-amber-200 shrink-0">
+                        {cancelledCount} Cancelled
+                      </span>
+                    </div>
+
+                    <div className="text-[11px] text-slate-600 space-y-0.5">
+                      <div>
+                        Driver: <span className="font-semibold text-slate-800">{route.driver?.fullName || 'Unassigned'}</span>
+                      </div>
+                      <div className="flex items-center justify-between text-slate-500 pt-0.5">
+                        <span>{Number(route.totalDistanceKm || 0).toFixed(1)} km &bull; {route.totalDurationMin} min</span>
+                        <span>{(route.routePoints || []).length} stops</span>
+                      </div>
+                    </div>
+
+                    {isConfirming ? (
+                      <div className="p-2.5 bg-white border border-rose-200 rounded-md space-y-2">
+                        <p className="text-[11px] text-slate-700 font-medium">
+                          Reset cancelled stops back to PENDING so they can be re-planned?
+                        </p>
+                        <div className="flex items-center gap-1.5">
+                          <Button
+                            type="button"
+                            variant="danger"
+                            size="sm"
+                            isLoading={isCancelling}
+                            onClick={() => handleConfirmReset(route.id)}
+                            className="flex-1 text-xs py-1"
+                          >
+                            Confirm Reset
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={isCancelling}
+                            onClick={() => setConfirmResetRouteId(null)}
+                            className="text-xs py-1 bg-white"
+                          >
+                            Cancel
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-1.5">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="flex-1 gap-1.5 text-xs text-slate-700 hover:text-slate-900 bg-white"
+                          onClick={() => printWaybill(route)}
+                          title="Print Waybill (PDF)"
+                        >
+                          <Printer className="h-3.5 w-3.5 text-slate-500" />
+                          <span>Print Waybill</span>
+                        </Button>
+
+                        {onCancelRoute && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            isLoading={isCancelling}
+                            className="gap-1.5 text-xs border-amber-300 text-amber-800 hover:bg-amber-100 bg-white"
+                            onClick={() => setConfirmResetRouteId(route.id)}
+                            title="Reset Cancelled Stops to Pending"
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" />
+                            <span>Reset Cancelled</span>
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}

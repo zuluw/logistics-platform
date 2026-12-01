@@ -26,4 +26,6 @@ router.patch('/:id/points/:pointId', roleGuard('DRIVER', 'DISPATCHER'), validate
 
 router.patch('/:id/vehicle', roleGuard('DISPATCHER', 'ADMIN'), validate(reassignRouteVehicleSchema), routesController.reassignRouteVehicle);
 
+router.delete('/:id', roleGuard('DISPATCHER', 'ADMIN'), routesController.cancelRoute);
+
 export default router;

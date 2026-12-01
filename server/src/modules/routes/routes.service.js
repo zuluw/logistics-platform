@@ -210,11 +210,13 @@ export class RoutesService {
       throw ApiError.notFound('Route point not found');
     }
 
+    let routeCompleted = false;
+
     await prisma.$transaction(async (tx) => {
       await tx.routePoint.update({
         where: { id: pointId },
         data: {
-          ...(status === 'DELIVERED' ? { actualArrival: new Date() } : {}),
+          actualArrival: status === 'DELIVERED' ? new Date() : null,
         },
       });
 
@@ -223,18 +225,20 @@ export class RoutesService {
         data: { status },
       });
 
-      if (status === 'DELIVERED') {
+      if (status === 'DELIVERED' || status === 'CANCELLED') {
         const updatedPoints = await tx.routePoint.findMany({
           where: { routeId },
           include: { order: true },
         });
 
-        const updatedCurrentOrder = { ...point.order, status };
-        const allDelivered = updatedPoints.every(
-          (p) => (p.id === pointId ? updatedCurrentOrder.status : p.order.status) === 'DELIVERED',
-        );
+        const allFinished = updatedPoints.every((p) => {
+          const pointStatus = p.id === pointId ? status : p.order.status;
+          return pointStatus === 'DELIVERED' || pointStatus === 'CANCELLED';
+        });
 
-        if (allDelivered) {
+        if (allFinished) {
+          routeCompleted = true;
+
           await tx.route.update({
             where: { id: routeId },
             data: { status: 'COMPLETED' },
@@ -249,7 +253,7 @@ export class RoutesService {
     });
 
     const actualArrival = status === 'DELIVERED' ? new Date().toISOString() : null;
-    const isCompleted = status === 'DELIVERED';
+    const isCompleted = routeCompleted;
 
     socketService.emitToDispatchers('order:status_changed', {
       routeId,
@@ -257,6 +261,7 @@ export class RoutesService {
       status,
       actualArrival,
       isCompleted,
+      routeStatus: routeCompleted ? 'COMPLETED' : route.status,
     });
 
     if (status === 'DELIVERED') {
@@ -341,6 +346,87 @@ export class RoutesService {
     socketService.emitToDispatchers('route:updated', enrichedRoute);
 
     return enrichedRoute;
+  }
+
+  async cancelRoute(routeId) {
+    const route = await prisma.route.findUnique({
+      where: { id: routeId },
+      include: {
+        routePoints: {
+          include: { order: true },
+        },
+      },
+    });
+
+    if (!route) {
+      throw ApiError.notFound('Route not found');
+    }
+
+    const nonDeliveredPoints = route.routePoints.filter(
+      (p) => p.order?.status !== 'DELIVERED',
+    );
+    const hasDeliveredPoints = route.routePoints.some(
+      (p) => p.order?.status === 'DELIVERED',
+    );
+    const nonDeliveredOrderIds = nonDeliveredPoints.map((p) => p.orderId);
+    const nonDeliveredPointIds = nonDeliveredPoints.map((p) => p.id);
+
+    if (route.status === 'COMPLETED' && nonDeliveredPoints.length === 0) {
+      throw ApiError.badRequest('Completed route with all orders delivered cannot be reset');
+    }
+
+    await prisma.$transaction(async (tx) => {
+      if (nonDeliveredOrderIds.length > 0) {
+        await tx.order.updateMany({
+          where: { id: { in: nonDeliveredOrderIds } },
+          data: { status: 'PENDING' },
+        });
+      }
+
+      if (route.vehicleId) {
+        const otherActiveRoute = await tx.route.findFirst({
+          where: {
+            vehicleId: route.vehicleId,
+            status: 'ACTIVE',
+            NOT: { id: routeId },
+          },
+        });
+
+        if (!otherActiveRoute) {
+          await tx.vehicle.update({
+            where: { id: route.vehicleId },
+            data: { status: 'AVAILABLE' },
+          });
+        }
+      }
+
+      if (hasDeliveredPoints) {
+        if (nonDeliveredPointIds.length > 0) {
+          await tx.routePoint.deleteMany({
+            where: { id: { in: nonDeliveredPointIds } },
+          });
+        }
+
+        await tx.route.update({
+          where: { id: routeId },
+          data: { status: 'COMPLETED' },
+        });
+      } else {
+        await tx.route.delete({
+          where: { id: routeId },
+        });
+      }
+    });
+
+    socketService.emitToDriver(route.driverId, 'route:cancelled', { routeId });
+    socketService.emitToDispatchers('route:cancelled', { routeId });
+
+    return {
+      routeId,
+      removed: !hasDeliveredPoints,
+      resetOrderIds: nonDeliveredOrderIds,
+      vehicleId: route.vehicleId,
+    };
   }
 }
 

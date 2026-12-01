@@ -104,6 +104,18 @@ export function LogisticsProvider({ children }) {
       setActiveRoute(assignedRoute);
     };
 
+    const handleRouteCancelled = ({ routeId }) => {
+      setRoutes((prev) => prev.filter((r) => r.id !== routeId));
+      setActiveRoute((prev) => (prev && prev.id === routeId ? null : prev));
+      if (isDispatcher) {
+        fetchRoutes();
+        fetchOrders();
+        fetchVehicles();
+      } else if (isDriver) {
+        fetchMyActiveRoute();
+      }
+    };
+
     const handleRouteVehicleUpdated = (updatedRoute) => {
       setActiveRoute((prev) => {
         if (!prev || prev.id !== updatedRoute.id) return prev;
@@ -125,16 +137,18 @@ export function LogisticsProvider({ children }) {
       fetchVehicles();
     };
 
-    const handleOrderStatusChanged = ({ routeId, pointId, status }) => {
+    const handleOrderStatusChanged = ({ routeId, pointId, status, actualArrival, isCompleted, routeStatus }) => {
       setRoutes((prev) =>
         prev.map((r) => {
           if (r.id !== routeId) return r;
           return {
             ...r,
+            status: isCompleted ? routeStatus || 'COMPLETED' : r.status,
             routePoints: r.routePoints.map((p) =>
               p.id === pointId
                 ? {
                     ...p,
+                    actualArrival: actualArrival ?? p.actualArrival,
                     order: { ...p.order, status },
                   }
                 : p
@@ -147,10 +161,12 @@ export function LogisticsProvider({ children }) {
         if (!prev || prev.id !== routeId) return prev;
         return {
           ...prev,
+          status: isCompleted ? routeStatus || 'COMPLETED' : prev.status,
           routePoints: prev.routePoints.map((p) =>
             p.id === pointId
               ? {
                   ...p,
+                  actualArrival: actualArrival ?? p.actualArrival,
                   order: { ...p.order, status },
                 }
               : p
@@ -159,20 +175,25 @@ export function LogisticsProvider({ children }) {
       });
 
       fetchOrders();
+      if (isCompleted) {
+        fetchVehicles();
+      }
     };
 
     socket.on('route:created', handleRouteCreated);
     socket.on('route:assigned', handleRouteAssigned);
+    socket.on('route:cancelled', handleRouteCancelled);
     socket.on('route:vehicle_updated', handleRouteVehicleUpdated);
     socket.on('order:status_changed', handleOrderStatusChanged);
 
     return () => {
       socket.off('route:created', handleRouteCreated);
       socket.off('route:assigned', handleRouteAssigned);
+      socket.off('route:cancelled', handleRouteCancelled);
       socket.off('route:vehicle_updated', handleRouteVehicleUpdated);
       socket.off('order:status_changed', handleOrderStatusChanged);
     };
-  }, [socket, fetchOrders, fetchVehicles]);
+  }, [socket, isDispatcher, isDriver, fetchOrders, fetchVehicles, fetchRoutes, fetchMyActiveRoute]);
 
   const createOrder = useCallback(async (orderData) => {
     const newOrder = await apiClient.post('/orders', orderData);
@@ -229,6 +250,15 @@ export function LogisticsProvider({ children }) {
     [fetchRoutes, fetchVehicles]
   );
 
+  const cancelRoute = useCallback(
+    async (routeId) => {
+      const result = await apiClient.delete(`/routes/${routeId}`);
+      await Promise.all([fetchRoutes(), fetchOrders(), fetchVehicles()]);
+      return result;
+    },
+    [fetchRoutes, fetchOrders, fetchVehicles]
+  );
+
   const value = useMemo(
     () => ({
       orders,
@@ -251,6 +281,7 @@ export function LogisticsProvider({ children }) {
       createRoute,
       updatePointStatus,
       reassignRouteVehicle,
+      cancelRoute,
     }),
     [
       orders,
@@ -273,6 +304,7 @@ export function LogisticsProvider({ children }) {
       createRoute,
       updatePointStatus,
       reassignRouteVehicle,
+      cancelRoute,
     ]
   );
 

@@ -26,6 +26,7 @@ import {
   ArrowRight,
   Navigation,
   Printer,
+  RotateCcw,
 } from 'lucide-react';
 import { printWaybill } from '../../utils/printWaybill.js';
 
@@ -62,6 +63,9 @@ export function AdminDashboard() {
   const [routes, setRoutes] = useState([]);
   const [isRoutesLoading, setIsRoutesLoading] = useState(false);
   const [focusedRoute, setFocusedRoute] = useState(null);
+  const [resetRouteCandidate, setResetRouteCandidate] = useState(null);
+  const [isResettingRoute, setIsResettingRoute] = useState(false);
+  const [resetRouteError, setResetRouteError] = useState(null);
 
   const [page, setPage] = useState(1);
   const [roleFilter, setRoleFilter] = useState('');
@@ -164,7 +168,13 @@ export function AdminDashboard() {
       fetchStats();
     };
 
-    const handleStatusChanged = ({ routeId, pointId, status }) => {
+    const handleRouteCancelled = ({ routeId }) => {
+      setRoutes((prevRoutes) => prevRoutes.filter((r) => r.id !== routeId));
+      setFocusedRoute((prev) => (prev?.id === routeId ? null : prev));
+      fetchRoutes();
+    };
+
+    const handleStatusChanged = ({ routeId, pointId, status, isCompleted, routeStatus }) => {
       setRoutes((prevRoutes) =>
         prevRoutes.map((r) => {
           if (r.id !== routeId) return r;
@@ -173,16 +183,22 @@ export function AdminDashboard() {
               ? { ...pt, order: { ...pt.order, status } }
               : pt
           );
-          return { ...r, routePoints: updatedPoints };
+          return {
+            ...r,
+            status: isCompleted ? routeStatus || 'COMPLETED' : r.status,
+            routePoints: updatedPoints,
+          };
         })
       );
     };
 
     socket.on('route:created', handleRouteCreated);
+    socket.on('route:cancelled', handleRouteCancelled);
     socket.on('order:status_changed', handleStatusChanged);
 
     return () => {
       socket.off('route:created', handleRouteCreated);
+      socket.off('route:cancelled', handleRouteCancelled);
       socket.off('order:status_changed', handleStatusChanged);
     };
   }, [socket, fetchRoutes, fetchStats]);
@@ -230,6 +246,29 @@ export function AdminDashboard() {
       setDeleteError(err.message || 'Failed to delete user');
     } finally {
       setIsDeleting(false);
+    }
+  };
+
+  const handleConfirmResetRoute = async () => {
+    if (!resetRouteCandidate) return;
+
+    setIsResettingRoute(true);
+    setResetRouteError(null);
+    try {
+      await apiClient.delete(`/routes/${resetRouteCandidate.id}`);
+      if (focusedRoute?.id === resetRouteCandidate.id) {
+        setFocusedRoute(null);
+      }
+      setFeedback({
+        type: 'success',
+        message: 'Route cancelled and reset successfully. Vehicle is now available.',
+      });
+      setResetRouteCandidate(null);
+      await fetchRoutes();
+    } catch (err) {
+      setResetRouteError(err.message || 'Failed to reset route');
+    } finally {
+      setIsResettingRoute(false);
     }
   };
 
@@ -731,6 +770,25 @@ export function AdminDashboard() {
               </Button>
             </div>
 
+            {feedback && (
+              <div
+                className={`flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-xs ${
+                  feedback.type === 'success'
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    : 'bg-rose-50 text-rose-800 border-rose-200'
+                }`}
+              >
+                <span className="font-medium">{feedback.message}</span>
+                <button
+                  type="button"
+                  onClick={() => setFeedback(null)}
+                  className="p-0.5 rounded hover:bg-black/5 cursor-pointer shrink-0"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+            )}
+
             {focusedRoute && (
               <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-zinc-100 text-xs text-zinc-700">
                 <span className="font-semibold">Focused on route</span>
@@ -765,6 +823,11 @@ export function AdminDashboard() {
                   const deliveredPoints = (route.routePoints || []).filter(
                     (p) => p.order?.status === 'DELIVERED'
                   ).length;
+                  const hasCancelledStops = (route.routePoints || []).some(
+                    (p) => p.order?.status === 'CANCELLED'
+                  );
+                  const canResetRoute =
+                    route.status === 'ACTIVE' || route.status === 'DRAFT' || hasCancelledStops;
                   const progress = totalPoints > 0 ? Math.round((deliveredPoints / totalPoints) * 100) : 0;
 
                   return (
@@ -835,8 +898,8 @@ export function AdminDashboard() {
                         </div>
                       </div>
 
-                      <div className="pt-2 flex items-center justify-between border-t border-zinc-100">
-                        <span className="text-[10px] text-zinc-400">
+                      <div className="pt-2 flex items-center justify-between gap-2 border-t border-zinc-100">
+                        <span className="text-[10px] text-zinc-400 shrink-0">
                           {new Date(route.routeDate).toLocaleDateString('en-US', {
                             month: 'short',
                             day: 'numeric',
@@ -844,28 +907,43 @@ export function AdminDashboard() {
                           })}
                         </span>
 
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1.5 flex-wrap justify-end">
                           <button
                             type="button"
                             onClick={() => printWaybill(route)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold border border-zinc-300 bg-white hover:bg-zinc-100 text-zinc-700 transition-colors cursor-pointer shadow-2xs"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-semibold border border-zinc-300 bg-white hover:bg-zinc-100 text-zinc-700 transition-colors cursor-pointer shadow-2xs"
                             title="Print Waybill (PDF)"
                           >
                             <Printer className="h-3 w-3 text-zinc-500" />
-                            <span>Print Waybill</span>
+                            <span>Waybill</span>
                           </button>
+
+                          {canResetRoute && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setResetRouteError(null);
+                                setResetRouteCandidate(route);
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-semibold border border-rose-200 bg-white hover:bg-rose-50 text-rose-700 transition-colors cursor-pointer shadow-2xs"
+                              title="Cancel and Reset Route"
+                            >
+                              <RotateCcw className="h-3 w-3" />
+                              <span>Reset</span>
+                            </button>
+                          )}
 
                           <button
                             type="button"
                             onClick={() => setFocusedRoute(route)}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                            className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
                               isFocused
                                 ? 'bg-zinc-900 text-white'
                                 : 'border border-zinc-300 bg-white hover:bg-zinc-100 text-zinc-700'
                             }`}
                           >
                             <MapPin className="h-3 w-3" />
-                            <span>{isFocused ? 'Focused' : 'Focus on Map'}</span>
+                            <span>{isFocused ? 'Focused' : 'Focus'}</span>
                           </button>
                         </div>
                       </div>
@@ -960,6 +1038,63 @@ export function AdminDashboard() {
             <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium flex items-center gap-2">
               <AlertCircle className="h-4 w-4 shrink-0" />
               <span>{deleteError}</span>
+            </div>
+          )}
+        </div>
+      </Modal>
+
+      <Modal
+        isOpen={Boolean(resetRouteCandidate)}
+        onClose={() => {
+          if (!isResettingRoute) {
+            setResetRouteCandidate(null);
+            setResetRouteError(null);
+          }
+        }}
+        title="Cancel and Reset Route"
+        maxWidth="max-w-md"
+        footer={
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={isResettingRoute}
+              onClick={() => {
+                setResetRouteCandidate(null);
+                setResetRouteError(null);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              size="sm"
+              isLoading={isResettingRoute}
+              onClick={handleConfirmResetRoute}
+            >
+              Confirm Reset
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <p className="text-sm text-zinc-600 leading-relaxed">
+            Are you sure you want to cancel and reset the route for{' '}
+            <strong className="text-zinc-900 font-semibold">
+              {resetRouteCandidate?.vehicle
+                ? `${resetRouteCandidate.vehicle.brand} (${resetRouteCandidate.vehicle.licensePlate})`
+                : 'this vehicle'}
+            </strong>
+            ?
+          </p>
+          <p className="text-xs text-zinc-500">
+            The assigned vehicle will return to AVAILABLE status, and all undelivered or cancelled orders will return to PENDING.
+          </p>
+
+          {resetRouteError && (
+            <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium flex items-center gap-2">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              <span>{resetRouteError}</span>
             </div>
           )}
         </div>
