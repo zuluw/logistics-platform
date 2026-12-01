@@ -62,7 +62,11 @@ export class OrdersService {
   }
 
   async updateOrder(id, data) {
-    await this.getOrderById(id);
+    const order = await this.getOrderById(id);
+
+    if (order.routePoint) {
+      throw ApiError.badRequest('Cannot edit an order that is already assigned to a route');
+    }
 
     return prisma.order.update({
       where: { id },

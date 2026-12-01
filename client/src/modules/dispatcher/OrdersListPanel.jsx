@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react';
 import { Button, Input } from '../../components/index.js';
-import { Plus, Search, Filter, Package, CheckSquare, Square, Download } from 'lucide-react';
+import { Plus, Search, Package, CheckSquare, Square, Download, Edit2, Trash2 } from 'lucide-react';
 import { exportOrdersToCsv } from '../../utils/exportCsv.js';
 
 function getStatusBadge(status) {
@@ -30,6 +30,8 @@ export function OrdersListPanel({
   onSelectAll,
   onClearSelection,
   onOpenCreateModal,
+  onEditOrder,
+  onDeleteOrder,
 }) {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -160,6 +162,7 @@ export function OrdersListPanel({
           filteredOrders.map((order) => {
             const isSelected = selectedOrderIds.includes(order.id);
             const isSelectable = order.status === 'PENDING';
+            const isLocked = order.status === 'ASSIGNED' || order.status === 'IN_TRANSIT' || order.status === 'DELIVERED';
 
             return (
               <div
@@ -169,20 +172,20 @@ export function OrdersListPanel({
                   isSelected
                     ? 'border-indigo-300 bg-indigo-50/50 shadow-xs'
                     : 'border-slate-200/80 bg-white hover:border-slate-300'
-                } ${isSelectable ? 'cursor-pointer' : 'opacity-85'}`}
+                } ${isSelectable ? 'cursor-pointer' : 'opacity-90'}`}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-start gap-2.5">
+                  <div className="flex items-start gap-2.5 min-w-0">
                     <input
                       type="checkbox"
                       checked={isSelected}
                       disabled={!isSelectable}
                       onChange={() => onToggleOrder(order.id)}
                       onClick={(e) => e.stopPropagation()}
-                      className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 mt-1 cursor-pointer disabled:cursor-not-allowed"
+                      className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 mt-1 cursor-pointer disabled:cursor-not-allowed shrink-0"
                     />
-                    <div>
-                      <h4 className="text-sm font-semibold text-slate-900 leading-snug">
+                    <div className="min-w-0">
+                      <h4 className="text-sm font-semibold text-slate-900 leading-snug truncate">
                         {order.customerName}
                       </h4>
                       <p className="text-xs text-slate-600 mt-0.5 leading-snug">
@@ -191,7 +194,33 @@ export function OrdersListPanel({
                     </div>
                   </div>
 
-                  <div className="shrink-0">{getStatusBadge(order.status)}</div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {getStatusBadge(order.status)}
+                    <button
+                      type="button"
+                      disabled={isLocked}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onEditOrder?.(order);
+                      }}
+                      title={isLocked ? 'Assigned or delivered orders cannot be edited' : 'Edit Order'}
+                      className="p-1 rounded-md text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 disabled:opacity-30 disabled:hover:text-slate-400 disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors cursor-pointer"
+                    >
+                      <Edit2 className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isLocked}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onDeleteOrder?.(order);
+                      }}
+                      title={isLocked ? 'Assigned or delivered orders cannot be deleted' : 'Delete Order'}
+                      className="p-1 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-30 disabled:hover:text-slate-400 disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
 
                 <div className="mt-2.5 pt-2 border-t border-slate-100/80 flex items-center justify-between text-[11px] text-slate-500">

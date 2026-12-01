@@ -2,13 +2,13 @@ import { useState, useMemo } from 'react';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useSocket } from '../../context/SocketContext.jsx';
 import { useLogistics } from '../../context/LogisticsContext.jsx';
-import { Button, ProfileModal } from '../../components/index.js';
+import { Button, Modal, ProfileModal } from '../../components/index.js';
 import { InteractiveMap } from '../../components/Map/InteractiveMap.jsx';
 import { OrdersListPanel } from './OrdersListPanel.jsx';
 import { VehiclesListPanel } from './VehiclesListPanel.jsx';
 import { RouteControlPanel } from './RouteControlPanel.jsx';
 import { CreateOrderModal } from './CreateOrderModal.jsx';
-import { Truck, LogOut, RefreshCw, Package, Route as RouteIcon } from 'lucide-react';
+import { Truck, LogOut, RefreshCw, Package, Route as RouteIcon, AlertCircle } from 'lucide-react';
 
 export function DispatcherDashboard({ onBackToAdmin } = {}) {
   const { user, logout } = useAuth();
@@ -20,6 +20,8 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
     isLoading,
     refreshAll,
     createOrder,
+    updateOrder,
+    deleteOrder,
     calculateRoute,
     createRoute,
   } = useLogistics();
@@ -34,6 +36,11 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
   const [lastCreatedRoute, setLastCreatedRoute] = useState(null);
 
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [editingOrder, setEditingOrder] = useState(null);
+  const [deletingOrder, setDeletingOrder] = useState(null);
+  const [isDeletingOrder, setIsDeletingOrder] = useState(false);
+  const [deleteOrderError, setDeleteOrderError] = useState(null);
+
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [mapClickedCoords, setMapClickedCoords] = useState(null);
 
@@ -122,19 +129,53 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
   };
 
   const handleMapClick = (coords) => {
+    setEditingOrder(null);
     setMapClickedCoords(coords);
     setIsCreateModalOpen(true);
   };
 
   const handleOpenCreateModalManual = () => {
+    setEditingOrder(null);
     setMapClickedCoords(null);
     setIsCreateModalOpen(true);
   };
 
-  const handleCreateOrderSubmit = async (orderPayload) => {
-    await createOrder(orderPayload);
-    setIsCreateModalOpen(false);
+  const handleOpenEditOrder = (order) => {
     setMapClickedCoords(null);
+    setEditingOrder(order);
+    setIsCreateModalOpen(true);
+  };
+
+  const handleOrderModalSubmit = async (orderPayload, orderId) => {
+    if (orderId) {
+      const updated = await updateOrder(orderId, orderPayload);
+      if (updated.status !== 'PENDING') {
+        setSelectedOrderIds((prev) => prev.filter((id) => id !== orderId));
+      }
+      setPreviewRoute(null);
+    } else {
+      await createOrder(orderPayload);
+    }
+    setIsCreateModalOpen(false);
+    setEditingOrder(null);
+    setMapClickedCoords(null);
+  };
+
+  const handleConfirmDeleteOrder = async () => {
+    if (!deletingOrder) return;
+    setIsDeletingOrder(true);
+    setDeleteOrderError(null);
+
+    try {
+      await deleteOrder(deletingOrder.id);
+      setSelectedOrderIds((prev) => prev.filter((id) => id !== deletingOrder.id));
+      setPreviewRoute(null);
+      setDeletingOrder(null);
+    } catch (err) {
+      setDeleteOrderError(err.message || 'Failed to delete order');
+    } finally {
+      setIsDeletingOrder(false);
+    }
   };
 
   const pendingOrdersCount = orders.filter((o) => o.status === 'PENDING').length;
@@ -280,6 +321,11 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
                 onSelectAll={handleSelectAllOrders}
                 onClearSelection={handleClearOrderSelection}
                 onOpenCreateModal={handleOpenCreateModalManual}
+                onEditOrder={handleOpenEditOrder}
+                onDeleteOrder={(order) => {
+                  setDeleteOrderError(null);
+                  setDeletingOrder(order);
+                }}
               />
             )}
 
@@ -366,11 +412,64 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
         isOpen={isCreateModalOpen}
         onClose={() => {
           setIsCreateModalOpen(false);
+          setEditingOrder(null);
           setMapClickedCoords(null);
         }}
-        onSubmit={handleCreateOrderSubmit}
+        onSubmit={handleOrderModalSubmit}
         initialCoords={mapClickedCoords}
+        orderToEdit={editingOrder}
       />
+
+      <Modal
+        isOpen={Boolean(deletingOrder)}
+        onClose={() => {
+          if (!isDeletingOrder) {
+            setDeletingOrder(null);
+            setDeleteOrderError(null);
+          }
+        }}
+        title="Delete Delivery Order"
+        maxWidth="max-w-md"
+        footer={
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={isDeletingOrder}
+              onClick={() => {
+                setDeletingOrder(null);
+                setDeleteOrderError(null);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              size="sm"
+              isLoading={isDeletingOrder}
+              onClick={handleConfirmDeleteOrder}
+            >
+              Delete Order
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <p className="text-sm text-slate-600 leading-relaxed">
+            Are you sure you want to delete the order for{' '}
+            <strong className="text-slate-900 font-semibold">{deletingOrder?.customerName}</strong> ({deletingOrder?.deliveryAddress})?
+          </p>
+          <p className="text-xs text-slate-500">
+            Orders that are already assigned to an active or completed route cannot be deleted.
+          </p>
+          {deleteOrderError && (
+            <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium flex items-center gap-2">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              <span>{deleteOrderError}</span>
+            </div>
+          )}
+        </div>
+      </Modal>
 
       <ProfileModal
         isOpen={isProfileModalOpen}
