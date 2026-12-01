@@ -10,13 +10,16 @@ export const errorHandler = (err, req, res, next) => {
 
   if (err instanceof ZodError) {
     statusCode = 400;
-    message = 'Input validation failed';
     errors = err.issues.map((i) => ({ field: i.path.join('.'), message: i.message }));
-  }
-
-  if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+    const details = errors.map((e) => e.message).join('; ');
+    message = details ? `Input validation failed: ${details}` : 'Input validation failed';
+  } else if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
     statusCode = 409;
-    message = 'A record with these unique values already exists';
+    const target = err.meta?.target ? (Array.isArray(err.meta.target) ? err.meta.target.join(', ') : err.meta.target) : 'field';
+    message = `A record with these unique values (${target}) already exists`;
+  } else if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2025') {
+    statusCode = 404;
+    message = 'Requested record was not found in the database';
   }
 
   return res.status(statusCode).json({

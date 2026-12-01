@@ -114,6 +114,14 @@ export function CreateOrderModal({ isOpen, onClose, onSubmit, initialCoords, ord
         throw new Error('Please enter a delivery address or coordinates');
       }
 
+      if (isEditMode && addressTrimmed.length < 3) {
+        throw new Error('Delivery address must be at least 3 characters long');
+      }
+
+      if (addressTrimmed && addressTrimmed.length < 3) {
+        throw new Error('Delivery address must be at least 3 characters long');
+      }
+
       const latNum = hasLat ? Number(formData.latitude) : null;
       const lngNum = hasLng ? Number(formData.longitude) : null;
 
@@ -141,8 +149,17 @@ export function CreateOrderModal({ isOpen, onClose, onSubmit, initialCoords, ord
         payload.status = formData.status;
       }
 
-      if (!payload.customerName || !payload.customerPhone) {
-        throw new Error('Please fill in customer name and phone');
+      if (payload.customerName.length < 2 || !/\p{L}/u.test(payload.customerName)) {
+        throw new Error('Customer name must be at least 2 characters and contain at least one letter');
+      }
+
+      const phoneDigitsCount = payload.customerPhone.replace(/\D/g, '').length;
+      if (
+        !/^\+?[\d\s\-()]{7,20}$/.test(payload.customerPhone) ||
+        phoneDigitsCount < 7 ||
+        phoneDigitsCount > 15
+      ) {
+        throw new Error('Please enter a valid phone number (7-15 digits, e.g. +375291234567)');
       }
 
       if (isNaN(payload.weightKg) || payload.weightKg <= 0) {
@@ -151,6 +168,10 @@ export function CreateOrderModal({ isOpen, onClose, onSubmit, initialCoords, ord
 
       if (isNaN(payload.volumeM3) || payload.volumeM3 <= 0) {
         throw new Error('Volume must be a positive number');
+      }
+
+      if (payload.timeWindowStart && payload.timeWindowEnd && payload.timeWindowStart > payload.timeWindowEnd) {
+        throw new Error('Time window start must be earlier than or equal to end');
       }
 
       await onSubmit(payload, orderToEdit?.id || null);
@@ -200,6 +221,7 @@ export function CreateOrderModal({ isOpen, onClose, onSubmit, initialCoords, ord
           <Input
             label="Customer Phone"
             name="customerPhone"
+            type="tel"
             placeholder="+375291234567"
             value={formData.customerPhone}
             onChange={handleChange}
