@@ -1,31 +1,51 @@
 import { useState, useEffect } from 'react';
 import { Modal, Button, Input } from '../../components/index.js';
 
-export function CreateOrderModal({ isOpen, onClose, onSubmit, initialCoords }) {
-  const [formData, setFormData] = useState({
-    customerName: '',
-    customerPhone: '',
-    deliveryAddress: '',
-    weightKg: '',
-    volumeM3: '',
-    latitude: '',
-    longitude: '',
-    timeWindowStart: '',
-    timeWindowEnd: '',
-  });
+const EMPTY_FORM = {
+  customerName: '',
+  customerPhone: '',
+  deliveryAddress: '',
+  weightKg: '',
+  volumeM3: '',
+  latitude: '',
+  longitude: '',
+  timeWindowStart: '',
+  timeWindowEnd: '',
+  status: 'PENDING',
+};
 
+export function CreateOrderModal({ isOpen, onClose, onSubmit, initialCoords, orderToEdit = null }) {
+  const [formData, setFormData] = useState(EMPTY_FORM);
   const [error, setError] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const isEditMode = Boolean(orderToEdit);
+
   useEffect(() => {
-    if (initialCoords) {
-      setFormData((prev) => ({
-        ...prev,
-        latitude: initialCoords.lat ? String(initialCoords.lat) : prev.latitude,
-        longitude: initialCoords.lng ? String(initialCoords.lng) : prev.longitude,
-      }));
+    if (!isOpen) return;
+    setError(null);
+
+    if (orderToEdit) {
+      setFormData({
+        customerName: orderToEdit.customerName || '',
+        customerPhone: orderToEdit.customerPhone || '',
+        deliveryAddress: orderToEdit.deliveryAddress || '',
+        weightKg: orderToEdit.weightKg !== undefined ? String(orderToEdit.weightKg) : '',
+        volumeM3: orderToEdit.volumeM3 !== undefined ? String(orderToEdit.volumeM3) : '',
+        latitude: orderToEdit.latitude !== undefined ? String(orderToEdit.latitude) : '',
+        longitude: orderToEdit.longitude !== undefined ? String(orderToEdit.longitude) : '',
+        timeWindowStart: orderToEdit.timeWindowStart || '',
+        timeWindowEnd: orderToEdit.timeWindowEnd || '',
+        status: orderToEdit.status || 'PENDING',
+      });
+    } else {
+      setFormData({
+        ...EMPTY_FORM,
+        latitude: initialCoords?.lat ? String(initialCoords.lat) : '',
+        longitude: initialCoords?.lng ? String(initialCoords.lng) : '',
+      });
     }
-  }, [initialCoords]);
+  }, [isOpen, orderToEdit, initialCoords]);
 
   const handleChange = (e) => {
     setFormData((prev) => ({ ...prev, [e.target.name]: e.target.value }));
@@ -49,6 +69,10 @@ export function CreateOrderModal({ isOpen, onClose, onSubmit, initialCoords }) {
         timeWindowEnd: formData.timeWindowEnd || null,
       };
 
+      if (isEditMode) {
+        payload.status = formData.status;
+      }
+
       if (!payload.customerName || !payload.customerPhone || !payload.deliveryAddress) {
         throw new Error('Please fill in all required customer details');
       }
@@ -69,23 +93,11 @@ export function CreateOrderModal({ isOpen, onClose, onSubmit, initialCoords }) {
         throw new Error('Longitude must be between -180 and 180');
       }
 
-      await onSubmit(payload);
-
-      setFormData({
-        customerName: '',
-        customerPhone: '',
-        deliveryAddress: '',
-        weightKg: '',
-        volumeM3: '',
-        latitude: '',
-        longitude: '',
-        timeWindowStart: '',
-        timeWindowEnd: '',
-      });
-
+      await onSubmit(payload, orderToEdit?.id || null);
+      setFormData(EMPTY_FORM);
       onClose();
     } catch (err) {
-      setError(err.message || 'Failed to create order');
+      setError(err.message || (isEditMode ? 'Failed to update order' : 'Failed to create order'));
     } finally {
       setIsSubmitting(false);
     }
@@ -95,7 +107,7 @@ export function CreateOrderModal({ isOpen, onClose, onSubmit, initialCoords }) {
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Create New Delivery Order"
+      title={isEditMode ? 'Edit Delivery Order' : 'Create New Delivery Order'}
       maxWidth="max-w-xl"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
@@ -105,7 +117,7 @@ export function CreateOrderModal({ isOpen, onClose, onSubmit, initialCoords }) {
           </div>
         )}
 
-        {initialCoords && (
+        {!isEditMode && initialCoords && (
           <div className="rounded-lg bg-indigo-50 border border-indigo-200 p-2.5 text-xs text-indigo-700 flex items-center justify-between">
             <span>Coordinates captured from map click</span>
             <span className="font-mono">{initialCoords.lat}, {initialCoords.lng}</span>
@@ -207,12 +219,33 @@ export function CreateOrderModal({ isOpen, onClose, onSubmit, initialCoords }) {
           />
         </div>
 
+        {isEditMode && (
+          <div className="w-full space-y-1.5">
+            <label htmlFor="order-status-select" className="block text-xs font-semibold uppercase tracking-wider text-slate-700">
+              Order Status
+            </label>
+            <select
+              id="order-status-select"
+              name="status"
+              value={formData.status}
+              onChange={handleChange}
+              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+            >
+              <option value="PENDING">PENDING</option>
+              <option value="ASSIGNED">ASSIGNED</option>
+              <option value="IN_TRANSIT">IN_TRANSIT</option>
+              <option value="DELIVERED">DELIVERED</option>
+              <option value="CANCELLED">CANCELLED</option>
+            </select>
+          </div>
+        )}
+
         <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
           <Button variant="outline" type="button" onClick={onClose}>
             Cancel
           </Button>
           <Button variant="primary" type="submit" isLoading={isSubmitting}>
-            Create Order
+            {isEditMode ? 'Save Changes' : 'Create Order'}
           </Button>
         </div>
       </form>

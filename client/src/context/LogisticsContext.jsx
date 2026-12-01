@@ -161,14 +161,22 @@ export function LogisticsProvider({ children }) {
     };
   }, [socket, fetchOrders, fetchVehicles]);
 
-  const createOrder = useCallback(
-    async (orderData) => {
-      const newOrder = await apiClient.post('/orders', orderData);
-      setOrders((prev) => [newOrder, ...prev]);
-      return newOrder;
-    },
-    []
-  );
+  const createOrder = useCallback(async (orderData) => {
+    const newOrder = await apiClient.post('/orders', orderData);
+    setOrders((prev) => [newOrder, ...prev]);
+    return newOrder;
+  }, []);
+
+  const updateOrder = useCallback(async (orderId, orderData) => {
+    const updatedOrder = await apiClient.patch(`/orders/${orderId}`, orderData);
+    setOrders((prev) => prev.map((o) => (o.id === orderId ? updatedOrder : o)));
+    return updatedOrder;
+  }, []);
+
+  const deleteOrder = useCallback(async (orderId) => {
+    await apiClient.delete(`/orders/${orderId}`);
+    setOrders((prev) => prev.filter((o) => o.id !== orderId));
+  }, []);
 
   const calculateRoute = useCallback(async (payload) => {
     return apiClient.post('/routes/calculate', payload);
@@ -208,6 +216,8 @@ export function LogisticsProvider({ children }) {
       fetchRoutes,
       fetchMyActiveRoute,
       createOrder,
+      updateOrder,
+      deleteOrder,
       calculateRoute,
       createRoute,
       updatePointStatus,
@@ -226,6 +236,8 @@ export function LogisticsProvider({ children }) {
       fetchRoutes,
       fetchMyActiveRoute,
       createOrder,
+      updateOrder,
+      deleteOrder,
       calculateRoute,
       createRoute,
       updatePointStatus,

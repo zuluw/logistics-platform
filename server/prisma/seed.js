@@ -4,6 +4,14 @@ import bcrypt from 'bcryptjs';
 const prisma = new PrismaClient();
 
 async function main() {
+  const force = process.argv.includes('--force');
+  const existingUsersCount = await prisma.user.count();
+
+  if (existingUsersCount > 0 && !force) {
+    console.log('Database already contains users. Skipping seed.');
+    return;
+  }
+
   console.log('Starting database seeding...');
 
   await prisma.routePoint.deleteMany();
@@ -155,16 +163,12 @@ async function main() {
   });
 
   console.log('Database seeded successfully:');
-  console.log('- Users:');
-  console.log(`  * Admin: ${admin.email} / password123 (${admin.fullName})`);
-  console.log(`  * Dispatcher: ${dispatcher.email} / password123 (${dispatcher.fullName})`);
-  console.log(`  * Driver 1: ${driver1.email} / password123 (${driver1.fullName})`);
-  console.log(`  * Driver 2: ${driver2.email} / password123 (${driver2.fullName})`);
-  console.log('- Fleet Vehicles:');
-  console.log(`  * ${vehicle1.brand} (${vehicle1.licensePlate}) -> Driver: ${driver1.fullName}`);
-  console.log(`  * ${vehicle2.brand} (${vehicle2.licensePlate}) -> Driver: ${driver2.fullName}`);
-  console.log(`  * ${vehicle3.brand} (${vehicle3.licensePlate}) -> Unassigned`);
-  console.log(`- Orders created: ${ordersData.length} pending orders`);
+  console.log(` * Admin: ${admin.email} / password123`);
+  console.log(` * Dispatcher: ${dispatcher.email} / password123`);
+  console.log(` * Driver 1: ${driver1.email} / password123 (${vehicle1.brand})`);
+  console.log(` * Driver 2: ${driver2.email} / password123 (${vehicle2.brand})`);
+  console.log(` * Unassigned vehicle: ${vehicle3.brand}`);
+  console.log(` * Orders created: ${ordersData.length}`);
 }
 
 main()
