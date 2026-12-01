@@ -1,10 +1,11 @@
 import { useState, useEffect } from 'react';
-import { Truck, User, CheckCircle2, Plus, Edit2, AlertCircle, Download } from 'lucide-react';
+import { Truck, User, CheckCircle2, Plus, Edit2, AlertCircle, Download, Trash2 } from 'lucide-react';
 import { exportVehiclesToCsv } from '../../utils/exportCsv.js';
-import { Button } from '../../components/index.js';
+import { Button, Modal } from '../../components/index.js';
 import { CreateVehicleModal } from './CreateVehicleModal.jsx';
 import { apiClient } from '../../api/client.js';
 import { useLogistics } from '../../context/LogisticsContext.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
 
 function getVehicleStatusBadge(status) {
   const styles = {
@@ -29,14 +30,22 @@ export function VehiclesListPanel({
   selectedVehicleId = null,
   onSelectVehicle,
 }) {
-  const { fetchVehicles } = useLogistics();
+  const { user } = useAuth();
+  const { fetchVehicles, deleteVehicle } = useLogistics();
 
-  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingVehicleObj, setEditingVehicleObj] = useState(null);
+  const [deletingVehicle, setDeletingVehicle] = useState(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState(null);
+
   const [availableDrivers, setAvailableDrivers] = useState([]);
-  const [editingVehicleId, setEditingVehicleId] = useState(null);
+  const [editingDriverVehicleId, setEditingDriverVehicleId] = useState(null);
   const [selectedDriverId, setSelectedDriverId] = useState('');
   const [isSavingDriver, setIsSavingDriver] = useState(false);
   const [actionError, setActionError] = useState(null);
+
+  const isAdmin = user?.role === 'ADMIN';
 
   const loadDrivers = async () => {
     try {
@@ -49,17 +58,29 @@ export function VehiclesListPanel({
     loadDrivers();
   }, []);
 
+  const handleOpenCreateModal = () => {
+    setEditingVehicleObj(null);
+    setIsModalOpen(true);
+  };
+
+  const handleOpenEditModal = (e, vehicle) => {
+    e.stopPropagation();
+    setActionError(null);
+    setEditingVehicleObj(vehicle);
+    setIsModalOpen(true);
+  };
+
   const handleStartEditDriver = (e, vehicle) => {
     e.stopPropagation();
     setActionError(null);
-    setEditingVehicleId(vehicle.id);
+    setEditingDriverVehicleId(vehicle.id);
     setSelectedDriverId(vehicle.currentDriver?.id || vehicle.currentDriverId || '');
     loadDrivers();
   };
 
   const handleCancelEditDriver = (e) => {
     e.stopPropagation();
-    setEditingVehicleId(null);
+    setEditingDriverVehicleId(null);
     setSelectedDriverId('');
     setActionError(null);
   };
@@ -73,12 +94,26 @@ export function VehiclesListPanel({
         currentDriverId: selectedDriverId || null,
       });
       await fetchVehicles();
-      setEditingVehicleId(null);
+      setEditingDriverVehicleId(null);
       setSelectedDriverId('');
     } catch (err) {
       setActionError(err.message || 'Failed to update vehicle driver');
     } finally {
       setIsSavingDriver(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deletingVehicle) return;
+    setIsDeleting(true);
+    setDeleteError(null);
+    try {
+      await deleteVehicle(deletingVehicle.id);
+      setDeletingVehicle(null);
+    } catch (err) {
+      setDeleteError(err.message || 'Failed to delete vehicle');
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -108,7 +143,7 @@ export function VehiclesListPanel({
 
             <Button
               size="sm"
-              onClick={() => setIsCreateModalOpen(true)}
+              onClick={handleOpenCreateModal}
               className="flex items-center gap-1.5 bg-zinc-900 hover:bg-zinc-800 text-white text-xs py-1 px-2.5 h-8"
             >
               <Plus className="h-3.5 w-3.5" />
@@ -138,7 +173,8 @@ export function VehiclesListPanel({
           vehicles.map((vehicle) => {
             const isSelected = selectedVehicleId === vehicle.id;
             const isAvailable = vehicle.status === 'AVAILABLE';
-            const isEditingThis = editingVehicleId === vehicle.id;
+            const isInTransit = vehicle.status === 'IN_TRANSIT';
+            const isEditingDriver = editingDriverVehicleId === vehicle.id;
 
             return (
               <div
@@ -148,10 +184,10 @@ export function VehiclesListPanel({
                   isSelected
                     ? 'border-zinc-900 bg-zinc-50 shadow-xs'
                     : 'border-zinc-200 bg-white hover:border-zinc-300'
-                } ${isAvailable ? 'cursor-pointer' : 'opacity-75 cursor-not-allowed'}`}
+                } ${isAvailable ? 'cursor-pointer' : 'opacity-85'}`}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-start gap-2.5">
+                  <div className="flex items-start gap-2.5 min-w-0">
                     <div
                       className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${
                         isSelected
@@ -162,8 +198,8 @@ export function VehiclesListPanel({
                       <Truck className="h-4 w-4" />
                     </div>
 
-                    <div>
-                      <div className="flex items-center gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <h4 className="text-sm font-bold text-zinc-900 leading-snug">
                           {vehicle.brand}
                         </h4>
@@ -189,7 +225,7 @@ export function VehiclesListPanel({
                           )}
                         </div>
 
-                        {!isEditingThis && (
+                        {!isEditingDriver && !isInTransit && (
                           <button
                             type="button"
                             onClick={(e) => handleStartEditDriver(e, vehicle)}
@@ -204,8 +240,34 @@ export function VehiclesListPanel({
                     </div>
                   </div>
 
-                  <div className="flex flex-col items-end gap-1.5">
-                    {getVehicleStatusBadge(vehicle.status)}
+                  <div className="flex flex-col items-end gap-1.5 shrink-0">
+                    <div className="flex items-center gap-1">
+                      {getVehicleStatusBadge(vehicle.status)}
+                      <button
+                        type="button"
+                        disabled={isInTransit}
+                        onClick={(e) => handleOpenEditModal(e, vehicle)}
+                        title={isInTransit ? 'Vehicles on active routes cannot be edited' : 'Edit Vehicle'}
+                        className="p-1 rounded-md text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 disabled:opacity-30 disabled:hover:text-zinc-400 disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors cursor-pointer"
+                      >
+                        <Edit2 className="h-3.5 w-3.5" />
+                      </button>
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          disabled={isInTransit}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setDeleteError(null);
+                            setDeletingVehicle(vehicle);
+                          }}
+                          title={isInTransit ? 'Cannot delete a vehicle on an active route' : 'Delete Vehicle'}
+                          className="p-1 rounded-md text-zinc-400 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-30 disabled:hover:text-zinc-400 disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
                     {isSelected && (
                       <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-zinc-900">
                         <CheckCircle2 className="h-3.5 w-3.5 text-zinc-900" />
@@ -215,7 +277,7 @@ export function VehiclesListPanel({
                   </div>
                 </div>
 
-                {isEditingThis && (
+                {isEditingDriver && (
                   <div
                     onClick={(e) => e.stopPropagation()}
                     className="mt-3 pt-2.5 border-t border-zinc-200/80 bg-zinc-50/70 p-2.5 rounded-lg space-y-2 cursor-default"
@@ -274,10 +336,66 @@ export function VehiclesListPanel({
       </div>
 
       <CreateVehicleModal
-        isOpen={isCreateModalOpen}
-        onClose={() => setIsCreateModalOpen(false)}
+        isOpen={isModalOpen}
+        onClose={() => {
+          setIsModalOpen(false);
+          setEditingVehicleObj(null);
+        }}
         onSuccess={fetchVehicles}
+        vehicleToEdit={editingVehicleObj}
       />
+
+      <Modal
+        isOpen={Boolean(deletingVehicle)}
+        onClose={() => {
+          if (!isDeleting) {
+            setDeletingVehicle(null);
+            setDeleteError(null);
+          }
+        }}
+        title="Delete Fleet Vehicle"
+        maxWidth="max-w-md"
+        footer={
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={isDeleting}
+              onClick={() => {
+                setDeletingVehicle(null);
+                setDeleteError(null);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              size="sm"
+              isLoading={isDeleting}
+              onClick={handleConfirmDelete}
+            >
+              Delete Vehicle
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <p className="text-sm text-zinc-600 leading-relaxed">
+            Are you sure you want to delete{' '}
+            <strong className="text-zinc-900 font-semibold">{deletingVehicle?.brand}</strong> (
+            {deletingVehicle?.licensePlate})?
+          </p>
+          <p className="text-xs text-zinc-500">
+            Vehicles that have associated delivery routes cannot be deleted. You can set their status to MAINTENANCE instead.
+          </p>
+          {deleteError && (
+            <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium flex items-center gap-2">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              <span>{deleteError}</span>
+            </div>
+          )}
+        </div>
+      </Modal>
     </div>
   );
 }
