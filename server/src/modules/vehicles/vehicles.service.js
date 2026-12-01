@@ -103,6 +103,17 @@ export class VehiclesService {
   async updateVehicle(id, data) {
     await this.getVehicleById(id);
 
+    const activeRoute = await prisma.route.findFirst({
+      where: {
+        vehicleId: id,
+        status: { in: ACTIVE_ROUTE_STATUSES },
+      },
+    });
+
+    if (activeRoute) {
+      throw ApiError.badRequest('Cannot edit a vehicle while it is assigned to an active route');
+    }
+
     if (data.currentDriverId) {
       await validateDriverAssignment(data.currentDriverId, id);
     }

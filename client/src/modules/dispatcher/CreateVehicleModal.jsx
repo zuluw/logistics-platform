@@ -3,37 +3,54 @@ import { Modal, Button, Input } from '../../components/index.js';
 import { apiClient } from '../../api/client.js';
 import { AlertCircle } from 'lucide-react';
 
-export function CreateVehicleModal({ isOpen, onClose, onSuccess }) {
-  const [formData, setFormData] = useState({
-    brand: '',
-    licensePlate: '',
-    capacityKg: '',
-    volumeM3: '',
-    currentDriverId: '',
-  });
+const EMPTY_FORM = {
+  brand: '',
+  licensePlate: '',
+  capacityKg: '',
+  volumeM3: '',
+  status: 'AVAILABLE',
+  currentDriverId: '',
+};
 
+export function CreateVehicleModal({ isOpen, onClose, onSuccess, vehicleToEdit = null }) {
+  const [formData, setFormData] = useState(EMPTY_FORM);
   const [drivers, setDrivers] = useState([]);
   const [isLoadingDrivers, setIsLoadingDrivers] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState(null);
 
+  const isEditMode = Boolean(vehicleToEdit);
+
   useEffect(() => {
-    if (isOpen) {
-      setError(null);
-      setIsLoadingDrivers(true);
-      apiClient
-        .get('/vehicles/drivers')
-        .then((res) => {
-          setDrivers(res?.data || res || []);
-        })
-        .catch((err) => {
-          setError(err.message || 'Failed to load drivers');
-        })
-        .finally(() => {
-          setIsLoadingDrivers(false);
-        });
+    if (!isOpen) return;
+
+    setError(null);
+    if (vehicleToEdit) {
+      setFormData({
+        brand: vehicleToEdit.brand || '',
+        licensePlate: vehicleToEdit.licensePlate || '',
+        capacityKg: vehicleToEdit.capacityKg !== undefined ? String(vehicleToEdit.capacityKg) : '',
+        volumeM3: vehicleToEdit.volumeM3 !== undefined ? String(vehicleToEdit.volumeM3) : '',
+        status: vehicleToEdit.status || 'AVAILABLE',
+        currentDriverId: vehicleToEdit.currentDriver?.id || vehicleToEdit.currentDriverId || '',
+      });
+    } else {
+      setFormData(EMPTY_FORM);
     }
-  }, [isOpen]);
+
+    setIsLoadingDrivers(true);
+    apiClient
+      .get('/vehicles/drivers')
+      .then((res) => {
+        setDrivers(res?.data || res || []);
+      })
+      .catch((err) => {
+        setError(err.message || 'Failed to load drivers');
+      })
+      .finally(() => {
+        setIsLoadingDrivers(false);
+      });
+  }, [isOpen, vehicleToEdit]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -54,6 +71,10 @@ export function CreateVehicleModal({ isOpen, onClose, onSuccess }) {
         currentDriverId: formData.currentDriverId || null,
       };
 
+      if (isEditMode) {
+        payload.status = formData.status;
+      }
+
       if (!payload.brand || payload.brand.length < 2) {
         throw new Error('Vehicle brand must be at least 2 characters long');
       }
@@ -70,22 +91,20 @@ export function CreateVehicleModal({ isOpen, onClose, onSuccess }) {
         throw new Error('Cargo volume must be a positive number');
       }
 
-      await apiClient.post('/vehicles', payload);
+      if (isEditMode) {
+        await apiClient.patch(`/vehicles/${vehicleToEdit.id}`, payload);
+      } else {
+        await apiClient.post('/vehicles', payload);
+      }
 
-      setFormData({
-        brand: '',
-        licensePlate: '',
-        capacityKg: '',
-        volumeM3: '',
-        currentDriverId: '',
-      });
+      setFormData(EMPTY_FORM);
 
       if (onSuccess) {
         await onSuccess();
       }
       onClose();
     } catch (err) {
-      setError(err.message || 'Failed to create vehicle');
+      setError(err.message || (isEditMode ? 'Failed to update vehicle' : 'Failed to create vehicle'));
     } finally {
       setIsSubmitting(false);
     }
@@ -95,7 +114,7 @@ export function CreateVehicleModal({ isOpen, onClose, onSuccess }) {
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Add New Fleet Vehicle"
+      title={isEditMode ? 'Edit Fleet Vehicle' : 'Add New Fleet Vehicle'}
       maxWidth="max-w-md"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
@@ -149,6 +168,26 @@ export function CreateVehicleModal({ isOpen, onClose, onSuccess }) {
           />
         </div>
 
+        {isEditMode && (
+          <div className="space-y-1.5">
+            <label className="block text-xs font-semibold text-zinc-700">
+              Vehicle Status
+            </label>
+            <select
+              name="status"
+              value={formData.status}
+              onChange={handleChange}
+              className="w-full px-3 py-2 text-xs font-medium border border-zinc-200 rounded-lg bg-white text-zinc-800 focus:outline-hidden focus:ring-2 focus:ring-zinc-900 transition-all cursor-pointer"
+            >
+              <option value="AVAILABLE">AVAILABLE</option>
+              <option value="MAINTENANCE">MAINTENANCE</option>
+              {formData.status === 'IN_TRANSIT' && (
+                <option value="IN_TRANSIT">IN_TRANSIT</option>
+              )}
+            </select>
+          </div>
+        )}
+
         <div className="space-y-1.5">
           <label className="block text-xs font-semibold text-zinc-700">
             Assign Driver (Optional)
@@ -185,7 +224,7 @@ export function CreateVehicleModal({ isOpen, onClose, onSuccess }) {
             isLoading={isSubmitting}
             className="bg-zinc-900 hover:bg-zinc-800 text-white"
           >
-            Create Vehicle
+            {isEditMode ? 'Save Changes' : 'Create Vehicle'}
           </Button>
         </div>
       </form>

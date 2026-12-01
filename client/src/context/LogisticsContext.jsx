@@ -178,6 +178,20 @@ export function LogisticsProvider({ children }) {
     setOrders((prev) => prev.filter((o) => o.id !== orderId));
   }, []);
 
+  const updateVehicle = useCallback(
+    async (vehicleId, vehicleData) => {
+      const updatedVehicle = await apiClient.patch(`/vehicles/${vehicleId}`, vehicleData);
+      await fetchVehicles();
+      return updatedVehicle;
+    },
+    [fetchVehicles]
+  );
+
+  const deleteVehicle = useCallback(async (vehicleId) => {
+    await apiClient.delete(`/vehicles/${vehicleId}`);
+    setVehicles((prev) => prev.filter((v) => v.id !== vehicleId));
+  }, []);
+
   const calculateRoute = useCallback(async (payload) => {
     return apiClient.post('/routes/calculate', payload);
   }, []);
@@ -218,6 +232,8 @@ export function LogisticsProvider({ children }) {
       createOrder,
       updateOrder,
       deleteOrder,
+      updateVehicle,
+      deleteVehicle,
       calculateRoute,
       createRoute,
       updatePointStatus,
@@ -238,6 +254,8 @@ export function LogisticsProvider({ children }) {
       createOrder,
       updateOrder,
       deleteOrder,
+      updateVehicle,
+      deleteVehicle,
       calculateRoute,
       createRoute,
       updatePointStatus,
