@@ -24,6 +24,7 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
     deleteOrder,
     calculateRoute,
     createRoute,
+    cancelRoute,
   } = useLogistics();
 
   const [activeTab, setActiveTab] = useState('orders');
@@ -32,6 +33,7 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
   const [previewRoute, setPreviewRoute] = useState(null);
   const [isCalculating, setIsCalculating] = useState(false);
   const [isCreatingRoute, setIsCreatingRoute] = useState(false);
+  const [cancellingRouteId, setCancellingRouteId] = useState(null);
   const [routeError, setRouteError] = useState(null);
   const [lastCreatedRoute, setLastCreatedRoute] = useState(null);
 
@@ -125,6 +127,23 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
       setRouteError(err.message || 'Failed to confirm route');
     } finally {
       setIsCreatingRoute(false);
+    }
+  };
+
+  const handleCancelRoute = async (routeId) => {
+    setCancellingRouteId(routeId);
+    setRouteError(null);
+
+    try {
+      await cancelRoute(routeId);
+      if (lastCreatedRoute?.id === routeId) {
+        setLastCreatedRoute(null);
+      }
+      setPreviewRoute(null);
+    } catch (err) {
+      setRouteError(err.message || 'Failed to cancel and reset route');
+    } finally {
+      setCancellingRouteId(null);
     }
   };
 
@@ -344,12 +363,14 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
                 previewRoute={previewRoute}
                 isCalculating={isCalculating}
                 isCreating={isCreatingRoute}
+                cancellingRouteId={cancellingRouteId}
                 error={routeError}
                 routes={routes}
                 lastCreatedRoute={lastCreatedRoute}
                 onDismissCreatedRoute={() => setLastCreatedRoute(null)}
                 onCalculateRoute={handleCalculateRoute}
                 onCreateRoute={handleCreateRoute}
+                onCancelRoute={handleCancelRoute}
                 onClearPreview={() => {
                   setPreviewRoute(null);
                   setRouteError(null);

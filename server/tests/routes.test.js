@@ -159,4 +159,165 @@ describe('Routes Module API', () => {
     expect(res.body.success).toBe(true);
     expect(res.body.data.vehicleId).toBe(newVehicleId);
   });
+
+  it('PATCH /api/routes/:id/points/:pointId completes route and frees vehicle when last stop is cancelled', async () => {
+    const routeId = '123e4567-e89b-12d3-a456-426614174030';
+    const pointId = '123e4567-e89b-12d3-a456-426614174040';
+    const orderId = '123e4567-e89b-12d3-a456-426614174020';
+    const vehicleId = '123e4567-e89b-12d3-a456-426614174010';
+
+    const routeUpdateMock = vi.fn();
+    const vehicleUpdateMock = vi.fn();
+
+    vi.spyOn(prisma.route, 'findUnique')
+      .mockResolvedValueOnce({
+        id: routeId,
+        status: 'ACTIVE',
+        vehicleId,
+        driverId,
+        driver: {
+          id: driverId,
+          fullName: 'Ivan Ivanov',
+          phone: '+375294445566',
+        },
+        routePoints: [
+          {
+            id: pointId,
+            routeId,
+            orderId,
+            stopSequence: 1,
+            order: {
+              id: orderId,
+              customerName: 'TechnoSphere LLC',
+              status: 'ASSIGNED',
+            },
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        id: routeId,
+        status: 'COMPLETED',
+        vehicleId,
+        driverId,
+        polylineGeometry: '{"type":"LineString","coordinates":[]}',
+        vehicle: {
+          id: vehicleId,
+          status: 'AVAILABLE',
+        },
+        driver: {
+          id: driverId,
+          fullName: 'Ivan Ivanov',
+          email: 'driver@logistics.by',
+          phone: '+375294445566',
+        },
+        dispatcher: {
+          id: '123e4567-e89b-12d3-a456-426614174090',
+          fullName: 'Elena Smirnova',
+          email: 'dispatcher@logistics.by',
+        },
+        routePoints: [
+          {
+            id: pointId,
+            routeId,
+            orderId,
+            stopSequence: 1,
+            actualArrival: null,
+            order: {
+              id: orderId,
+              status: 'CANCELLED',
+            },
+          },
+        ],
+      });
+
+    vi.spyOn(prisma, '$transaction').mockImplementation(async (callback) => {
+      return callback({
+        routePoint: {
+          update: vi.fn(),
+          findMany: vi.fn().mockResolvedValue([
+            {
+              id: pointId,
+              orderId,
+              order: { id: orderId, status: 'CANCELLED' },
+            },
+          ]),
+        },
+        order: { update: vi.fn() },
+        route: { update: routeUpdateMock },
+        vehicle: { update: vehicleUpdateMock },
+      });
+    });
+
+    const res = await request(app)
+      .patch(`/api/routes/${routeId}/points/${pointId}`)
+      .set('Authorization', `Bearer ${driverToken}`)
+      .send({ status: 'CANCELLED' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.data.status).toBe('COMPLETED');
+    expect(routeUpdateMock).toHaveBeenCalledWith({
+      where: { id: routeId },
+      data: { status: 'COMPLETED' },
+    });
+    expect(vehicleUpdateMock).toHaveBeenCalledWith({
+      where: { id: vehicleId },
+      data: { status: 'AVAILABLE' },
+    });
+  });
+
+  it('DELETE /api/routes/:id cancels active route, resets orders to PENDING, and frees vehicle', async () => {
+    const routeId = '123e4567-e89b-12d3-a456-426614174030';
+    const orderId = '123e4567-e89b-12d3-a456-426614174020';
+    const vehicleId = '123e4567-e89b-12d3-a456-426614174010';
+
+    const orderUpdateManyMock = vi.fn();
+    const vehicleUpdateMock = vi.fn();
+    const routeDeleteMock = vi.fn();
+
+    vi.spyOn(prisma.route, 'findUnique').mockResolvedValueOnce({
+      id: routeId,
+      status: 'ACTIVE',
+      vehicleId,
+      driverId,
+      routePoints: [
+        {
+          id: '123e4567-e89b-12d3-a456-426614174040',
+          orderId,
+          order: { id: orderId, status: 'CANCELLED' },
+        },
+      ],
+    });
+
+    vi.spyOn(prisma, '$transaction').mockImplementation(async (callback) => {
+      return callback({
+        order: { updateMany: orderUpdateManyMock },
+        route: {
+          findFirst: vi.fn().mockResolvedValue(null),
+          delete: routeDeleteMock,
+        },
+        vehicle: { update: vehicleUpdateMock },
+      });
+    });
+
+    const res = await request(app)
+      .delete(`/api/routes/${routeId}`)
+      .set('Authorization', `Bearer ${dispatcherToken}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.data.removed).toBe(true);
+    expect(res.body.data.resetOrderIds).toEqual([orderId]);
+    expect(orderUpdateManyMock).toHaveBeenCalledWith({
+      where: { id: { in: [orderId] } },
+      data: { status: 'PENDING' },
+    });
+    expect(vehicleUpdateMock).toHaveBeenCalledWith({
+      where: { id: vehicleId },
+      data: { status: 'AVAILABLE' },
+    });
+    expect(routeDeleteMock).toHaveBeenCalledWith({
+      where: { id: routeId },
+    });
+  });
 });

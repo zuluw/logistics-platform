@@ -60,6 +60,15 @@ export class RoutesController {
       next(error);
     }
   }
+
+  async cancelRoute(req, res, next) {
+    try {
+      const result = await routesService.cancelRoute(req.params.id);
+      return ApiResponse.ok(res, result, 'Route cancelled and reset successfully');
+    } catch (error) {
+      next(error);
+    }
+  }
 }
 
 export const routesController = new RoutesController();
