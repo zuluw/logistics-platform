@@ -1,10 +1,44 @@
 import { z } from 'zod';
 
+const phoneSchema = z
+  .string()
+  .trim()
+  .regex(
+    /^\+?[\d\s\-()]{7,20}$/,
+    'Phone number must be 7-20 characters and contain only digits, spaces, +, -, or parentheses'
+  )
+  .refine(
+    (val) => {
+      const digitsCount = val.replace(/\D/g, '').length;
+      return digitsCount >= 7 && digitsCount <= 15;
+    },
+    'Phone number must contain between 7 and 15 digits'
+  );
+
+const customerNameSchema = z
+  .string()
+  .trim()
+  .min(2, 'Customer name must be at least 2 characters long')
+  .max(150, 'Customer name must not exceed 150 characters')
+  .refine((val) => /\p{L}/u.test(val), 'Customer name must contain at least one letter');
+
+const timeWindowSchema = z
+  .string()
+  .trim()
+  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Time must be in HH:MM format')
+  .optional()
+  .nullable();
+
 export const createOrderSchema = z
   .object({
-    customerName: z.string().min(2, 'Customer name must be at least 2 characters long').trim(),
-    customerPhone: z.string().min(5, 'Customer phone must be at least 5 characters long').trim(),
-    deliveryAddress: z.string().trim().optional().nullable(),
+    customerName: customerNameSchema,
+    customerPhone: phoneSchema,
+    deliveryAddress: z
+      .string()
+      .trim()
+      .refine((val) => !val || val.length >= 3, 'Delivery address must be at least 3 characters long')
+      .optional()
+      .nullable(),
     latitude: z
       .number()
       .min(-90, 'Latitude must be between -90 and 90')
@@ -19,8 +53,8 @@ export const createOrderSchema = z
       .nullable(),
     weightKg: z.number().positive('Weight must be greater than 0'),
     volumeM3: z.number().positive('Volume must be greater than 0'),
-    timeWindowStart: z.string().optional().nullable(),
-    timeWindowEnd: z.string().optional().nullable(),
+    timeWindowStart: timeWindowSchema,
+    timeWindowEnd: timeWindowSchema,
   })
   .refine(
     (data) => {
@@ -47,19 +81,35 @@ export const createOrderSchema = z
       message: 'Both latitude and longitude must be provided together',
       path: ['latitude'],
     }
+  )
+  .refine(
+    (data) => {
+      if (data.timeWindowStart && data.timeWindowEnd) {
+        return data.timeWindowStart <= data.timeWindowEnd;
+      }
+      return true;
+    },
+    {
+      message: 'Time window start must be earlier than or equal to end',
+      path: ['timeWindowEnd'],
+    }
   );
 
 export const updateOrderSchema = z
   .object({
-    customerName: z.string().min(2, 'Customer name must be at least 2 characters long').trim().optional(),
-    customerPhone: z.string().min(5, 'Customer phone must be at least 5 characters long').trim().optional(),
-    deliveryAddress: z.string().min(3, 'Delivery address must be at least 3 characters long').trim().optional(),
+    customerName: customerNameSchema.optional(),
+    customerPhone: phoneSchema.optional(),
+    deliveryAddress: z
+      .string()
+      .trim()
+      .min(3, 'Delivery address must be at least 3 characters long')
+      .optional(),
     latitude: z.number().min(-90).max(90).optional().nullable(),
     longitude: z.number().min(-180).max(180).optional().nullable(),
     weightKg: z.number().positive('Weight must be greater than 0').optional(),
     volumeM3: z.number().positive('Volume must be greater than 0').optional(),
-    timeWindowStart: z.string().optional().nullable(),
-    timeWindowEnd: z.string().optional().nullable(),
+    timeWindowStart: timeWindowSchema,
+    timeWindowEnd: timeWindowSchema,
     status: z.enum(['PENDING', 'ASSIGNED', 'IN_TRANSIT', 'DELIVERED', 'CANCELLED']).optional(),
   })
   .refine(
@@ -71,6 +121,18 @@ export const updateOrderSchema = z
     {
       message: 'Both latitude and longitude must be provided together',
       path: ['latitude'],
+    }
+  )
+  .refine(
+    (data) => {
+      if (data.timeWindowStart && data.timeWindowEnd) {
+        return data.timeWindowStart <= data.timeWindowEnd;
+      }
+      return true;
+    },
+    {
+      message: 'Time window start must be earlier than or equal to end',
+      path: ['timeWindowEnd'],
     }
   );
 
@@ -84,7 +146,7 @@ export const queryOrderSchema = z.object({
 });
 
 export const geocodeQuerySchema = z.object({
-  address: z.string().min(3, 'Address query must be at least 3 characters').trim(),
+  address: z.string().trim().min(3, 'Address query must be at least 3 characters'),
 });
 
 export const reverseGeocodeQuerySchema = z.object({

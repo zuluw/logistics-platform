@@ -72,6 +72,26 @@ describe('Orders Module API', () => {
     expect(res.body.errors).toBeDefined();
   });
 
+  it('POST /api/orders returns 400 Bad Request when customerPhone is invalid', async () => {
+    const res = await request(app)
+      .post('/api/orders')
+      .set('Authorization', `Bearer ${dispatcherToken}`)
+      .send({
+        customerName: 'TechnoSphere LLC',
+        customerPhone: 'prikol',
+        deliveryAddress: '4 Independence Ave, Minsk',
+        latitude: 53.8961,
+        longitude: 27.5503,
+        weightKg: 120,
+        volumeM3: 1.0,
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.success).toBe(false);
+    expect(res.body.message).toContain('Phone number');
+    expect(res.body.errors).toBeDefined();
+  });
+
   it('POST /api/orders returns 201 Created with valid payload', async () => {
     const newOrderData = {
       customerName: 'Smirnov Sole Proprietorship',

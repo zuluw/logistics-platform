@@ -32,7 +32,18 @@ class ApiClient {
     const data = await response.json().catch(() => null);
 
     if (!response.ok) {
-      const message = data?.message || `HTTP Error ${response.status}: ${response.statusText}`;
+      let message = data?.message || `HTTP Error ${response.status}: ${response.statusText}`;
+
+      if (Array.isArray(data?.errors) && data.errors.length > 0) {
+        const details = data.errors
+          .map((e) => e.message)
+          .join('; ');
+
+        if (details && !message.includes(details)) {
+          message = `${message}: ${details}`;
+        }
+      }
+
       const error = new Error(message);
       error.status = response.status;
       error.data = data;
