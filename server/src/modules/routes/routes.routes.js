@@ -3,6 +3,8 @@ import { routesController } from './routes.controller.js';
 import {
   calculateRouteSchema,
   createRouteSchema,
+  autoAllocateSchema,
+  autoDistributeSchema,
   updatePointStatusSchema,
   queryRouteSchema,
   reassignRouteVehicleSchema,
@@ -15,6 +17,10 @@ const router = Router();
 router.use(authMiddleware);
 
 router.post('/calculate', roleGuard('DISPATCHER', 'ADMIN'), validate(calculateRouteSchema), routesController.calculateRoute);
+
+router.post('/auto-allocate', roleGuard('DISPATCHER', 'ADMIN'), validate(autoAllocateSchema), routesController.autoAllocate);
+
+router.post('/auto-distribute', roleGuard('DISPATCHER', 'ADMIN'), validate(autoDistributeSchema), routesController.autoDistribute);
 
 router.post('/', roleGuard('DISPATCHER', 'ADMIN'), validate(createRouteSchema), routesController.createRoute);
 

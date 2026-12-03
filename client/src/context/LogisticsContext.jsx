@@ -230,6 +230,14 @@ export function LogisticsProvider({ children }) {
     return apiClient.post('/routes/calculate', payload);
   }, []);
 
+  const autoAllocateRoute = useCallback(async (payload) => {
+    return apiClient.post('/routes/auto-allocate', payload);
+  }, []);
+
+  const autoDistributeFleet = useCallback(async (payload) => {
+    return apiClient.post('/routes/auto-distribute', payload);
+  }, []);
+
   const createRoute = useCallback(async (payload) => {
     const route = await apiClient.post('/routes', payload);
     return route;
@@ -278,6 +286,8 @@ export function LogisticsProvider({ children }) {
       updateVehicle,
       deleteVehicle,
       calculateRoute,
+      autoAllocateRoute,
+      autoDistributeFleet,
       createRoute,
       updatePointStatus,
       reassignRouteVehicle,
@@ -301,6 +311,8 @@ export function LogisticsProvider({ children }) {
       updateVehicle,
       deleteVehicle,
       calculateRoute,
+      autoAllocateRoute,
+      autoDistributeFleet,
       createRoute,
       updatePointStatus,
       reassignRouteVehicle,

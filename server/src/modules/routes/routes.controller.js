@@ -11,6 +11,24 @@ export class RoutesController {
     }
   }
 
+  async autoAllocate(req, res, next) {
+    try {
+      const preview = await routesService.autoAllocateRoute(req.body);
+      return ApiResponse.ok(res, preview, 'Orders allocated and route calculated successfully');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async autoDistribute(req, res, next) {
+    try {
+      const distribution = await routesService.autoDistributeFleet(req.body);
+      return ApiResponse.ok(res, distribution, 'Orders distributed across fleet successfully');
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async createRoute(req, res, next) {
     try {
       const route = await routesService.createRoute(req.user.id, req.body);

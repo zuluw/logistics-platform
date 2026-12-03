@@ -22,17 +22,19 @@ const departureTimeSchema = z
   .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Departure time must be in HH:MM format')
   .default('09:00');
 
+const warehouseCoordsSchema = z
+  .object({
+    latitude: z.number().min(-90).max(90),
+    longitude: z.number().min(-180).max(180),
+  })
+  .default(warehouseCoordDefaults);
+
 export const calculateRouteSchema = z.object({
   vehicleId: z.string().uuid('Invalid vehicle ID format'),
   orderIds: uniqueOrderIdsSchema,
   routeDate: routeDateSchema,
   departureTime: departureTimeSchema,
-  warehouseCoords: z
-    .object({
-      latitude: z.number().min(-90).max(90),
-      longitude: z.number().min(-180).max(180),
-    })
-    .default(warehouseCoordDefaults),
+  warehouseCoords: warehouseCoordsSchema,
 });
 
 export const createRouteSchema = z.object({
@@ -41,12 +43,20 @@ export const createRouteSchema = z.object({
   routeDate: routeDateSchema,
   departureTime: departureTimeSchema,
   orderIds: uniqueOrderIdsSchema,
-  warehouseCoords: z
-    .object({
-      latitude: z.number().min(-90).max(90),
-      longitude: z.number().min(-180).max(180),
-    })
-    .default(warehouseCoordDefaults),
+  warehouseCoords: warehouseCoordsSchema,
+});
+
+export const autoAllocateSchema = z.object({
+  vehicleId: z.string().uuid('Invalid vehicle ID format'),
+  routeDate: routeDateSchema,
+  departureTime: departureTimeSchema,
+  warehouseCoords: warehouseCoordsSchema,
+});
+
+export const autoDistributeSchema = z.object({
+  routeDate: routeDateSchema,
+  departureTime: departureTimeSchema,
+  warehouseCoords: warehouseCoordsSchema,
 });
 
 export const updatePointStatusSchema = z.object({
