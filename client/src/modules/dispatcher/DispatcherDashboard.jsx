@@ -31,6 +31,8 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
     updateOrder,
     deleteOrder,
     calculateRoute,
+    autoAllocateRoute,
+    autoDistributeFleet,
     createRoute,
     cancelRoute,
   } = useLogistics();
@@ -42,7 +44,10 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
   const [routeDate, setRouteDate] = useState(getTodayDateInput);
   const [departureTime, setDepartureTime] = useState('09:00');
   const [previewRoute, setPreviewRoute] = useState(null);
+  const [fleetPreview, setFleetPreview] = useState(null);
   const [isCalculating, setIsCalculating] = useState(false);
+  const [isAutoAllocating, setIsAutoAllocating] = useState(false);
+  const [isAutoDistributing, setIsAutoDistributing] = useState(false);
   const [isCreatingRoute, setIsCreatingRoute] = useState(false);
   const [cancellingRouteId, setCancellingRouteId] = useState(null);
   const [routeError, setRouteError] = useState(null);
@@ -81,6 +86,7 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
       return nextIds;
     });
     setPreviewRoute(null);
+    setFleetPreview(null);
     setRouteError(null);
   };
 
@@ -91,30 +97,35 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
       setRouteDate(String(firstWithDate.deliveryDate).slice(0, 10));
     }
     setPreviewRoute(null);
+    setFleetPreview(null);
     setRouteError(null);
   };
 
   const handleClearOrderSelection = () => {
     setSelectedOrderIds([]);
     setPreviewRoute(null);
+    setFleetPreview(null);
     setRouteError(null);
   };
 
   const handleSelectVehicle = (vehicleId) => {
     setSelectedVehicleId(vehicleId);
     setPreviewRoute(null);
+    setFleetPreview(null);
     setRouteError(null);
   };
 
   const handleRouteDateChange = (newDate) => {
     setRouteDate(newDate);
     setPreviewRoute(null);
+    setFleetPreview(null);
     setRouteError(null);
   };
 
   const handleDepartureTimeChange = (newTime) => {
     setDepartureTime(newTime);
     setPreviewRoute(null);
+    setFleetPreview(null);
     setRouteError(null);
   };
 
@@ -123,6 +134,7 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
 
     setIsCalculating(true);
     setRouteError(null);
+    setFleetPreview(null);
 
     try {
       const result = await calculateRoute({
@@ -136,6 +148,85 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
       setRouteError(err.message || 'Failed to calculate optimized route');
     } finally {
       setIsCalculating(false);
+    }
+  };
+
+  const handleAutoAllocate = async () => {
+    if (!selectedVehicleId) return;
+
+    setIsAutoAllocating(true);
+    setRouteError(null);
+    setFleetPreview(null);
+
+    try {
+      const result = await autoAllocateRoute({
+        vehicleId: selectedVehicleId,
+        routeDate,
+        departureTime,
+      });
+      setSelectedOrderIds(result.selectedOrderIds || []);
+      setPreviewRoute(result);
+    } catch (err) {
+      setRouteError(err.message || 'Failed to auto-allocate orders for vehicle');
+    } finally {
+      setIsAutoAllocating(false);
+    }
+  };
+
+  const handleAutoDistribute = async () => {
+    setIsAutoDistributing(true);
+    setRouteError(null);
+    setPreviewRoute(null);
+
+    try {
+      const result = await autoDistributeFleet({
+        routeDate,
+        departureTime,
+      });
+      setFleetPreview(result);
+      const assignedIds = (result.plans || []).flatMap((p) =>
+        (p.orderedOrders || []).map((o) => o.id)
+      );
+      setSelectedOrderIds(assignedIds);
+    } catch (err) {
+      setRouteError(err.message || 'Failed to auto-distribute orders across fleet');
+    } finally {
+      setIsAutoDistributing(false);
+    }
+  };
+
+  const handleConfirmFleetPlan = async () => {
+    if (!fleetPreview?.plans?.length) return;
+
+    setIsCreatingRoute(true);
+    setRouteError(null);
+
+    try {
+      let lastRoute = null;
+      for (const plan of fleetPreview.plans) {
+        const driverId = plan.driver?.id || plan.vehicle?.currentDriverId;
+        if (!driverId) continue;
+
+        lastRoute = await createRoute({
+          vehicleId: plan.vehicle.id,
+          driverId,
+          routeDate: fleetPreview.routeDate || routeDate,
+          departureTime: fleetPreview.departureTime || departureTime,
+          orderIds: plan.orderedOrders.map((o) => o.id),
+        });
+      }
+
+      if (lastRoute) {
+        setLastCreatedRoute(lastRoute);
+      }
+      setFleetPreview(null);
+      setSelectedOrderIds([]);
+      setSelectedVehicleId(null);
+      setActiveTab('routes');
+    } catch (err) {
+      setRouteError(err.message || 'Failed to create distributed routes');
+    } finally {
+      setIsCreatingRoute(false);
     }
   };
 
@@ -182,6 +273,7 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
         setLastCreatedRoute(null);
       }
       setPreviewRoute(null);
+      setFleetPreview(null);
     } catch (err) {
       setRouteError(err.message || 'Failed to cancel and reset route');
     } finally {
@@ -214,6 +306,7 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
         setSelectedOrderIds((prev) => prev.filter((id) => id !== orderId));
       }
       setPreviewRoute(null);
+      setFleetPreview(null);
     } else {
       await createOrder(orderPayload);
     }
@@ -231,6 +324,7 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
       await deleteOrder(deletingOrder.id);
       setSelectedOrderIds((prev) => prev.filter((id) => id !== deletingOrder.id));
       setPreviewRoute(null);
+      setFleetPreview(null);
       setDeletingOrder(null);
     } catch (err) {
       setDeleteOrderError(err.message || 'Failed to delete order');
@@ -408,7 +502,7 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
             >
               <RouteIcon className="h-3.5 w-3.5" />
               <span>Build</span>
-              {(selectedOrderIds.length > 0 || previewRoute) && (
+              {(selectedOrderIds.length > 0 || previewRoute || fleetPreview) && (
                 <span className="bg-amber-100 text-amber-700 text-[10px] px-1.5 py-0.2 rounded-full font-bold">
                   {selectedOrderIds.length}
                 </span>
@@ -450,7 +544,10 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
                 onRouteDateChange={handleRouteDateChange}
                 onDepartureTimeChange={handleDepartureTimeChange}
                 previewRoute={previewRoute}
+                fleetPreview={fleetPreview}
                 isCalculating={isCalculating}
+                isAutoAllocating={isAutoAllocating}
+                isAutoDistributing={isAutoDistributing}
                 isCreating={isCreatingRoute}
                 cancellingRouteId={cancellingRouteId}
                 error={routeError}
@@ -458,6 +555,14 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
                 lastCreatedRoute={lastCreatedRoute}
                 onDismissCreatedRoute={() => setLastCreatedRoute(null)}
                 onCalculateRoute={handleCalculateRoute}
+                onAutoAllocate={handleAutoAllocate}
+                onAutoDistribute={handleAutoDistribute}
+                onConfirmFleetPlan={handleConfirmFleetPlan}
+                onClearFleetPreview={() => {
+                  setFleetPreview(null);
+                  setSelectedOrderIds([]);
+                  setRouteError(null);
+                }}
                 onCreateRoute={handleCreateRoute}
                 onCancelRoute={handleCancelRoute}
                 onClearPreview={() => {
@@ -479,6 +584,7 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
             routes={routes.filter((r) => r.status === 'ACTIVE')}
             activeRoutes={routes.filter((r) => r.status === 'ACTIVE')}
             previewRoute={previewRoute}
+            previewRoutes={fleetPreview?.plans || null}
             selectedOrderIds={selectedOrderIds}
             onMapClick={handleMapClick}
           />
@@ -508,7 +614,7 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
                 <span className="w-4 h-1 bg-blue-600 rounded-sm shrink-0" />
                 <span>Active Route</span>
               </div>
-              {previewRoute && (
+              {(previewRoute || fleetPreview) && (
                 <div className="flex items-center gap-2">
                   <span className="w-4 h-1 bg-purple-600 rounded-sm shrink-0" />
                   <span>Optimized Preview</span>

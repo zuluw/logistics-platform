@@ -4,6 +4,7 @@ import { useSocket } from '../../context/SocketContext.jsx';
 import { TurnByTurnPanel } from './TurnByTurnPanel.jsx';
 
 const MINSK_CENTER = [53.8961, 27.5503];
+const PREVIEW_COLORS = ['#7c3aed', '#2563eb', '#059669', '#ea580c', '#db2777', '#0891b2'];
 
 function getStatusColor(status) {
   switch (status) {
@@ -82,6 +83,7 @@ export function InteractiveMap({
   routes = [],
   activeRoutes = null,
   previewRoute = null,
+  previewRoutes = null,
   warehouse = { latitude: 53.8961, longitude: 27.5503, name: 'Central Warehouse / Depot' },
   selectedOrderIds = [],
   onMapClick,
@@ -339,7 +341,13 @@ export function InteractiveMap({
     }
 
     const previewOrderSequenceMap = new Map();
-    if (previewRoute?.orderedOrders) {
+    if (Array.isArray(previewRoutes) && previewRoutes.length > 0) {
+      previewRoutes.forEach((plan) => {
+        (plan.orderedOrders || []).forEach((order, index) => {
+          previewOrderSequenceMap.set(order.id, index + 1);
+        });
+      });
+    } else if (previewRoute?.orderedOrders) {
       previewRoute.orderedOrders.forEach((order, index) => {
         previewOrderSequenceMap.set(order.id, index + 1);
       });
@@ -372,7 +380,7 @@ export function InteractiveMap({
       marker.bindPopup(popupContent);
       markersLayer.addLayer(marker);
     });
-  }, [orders, warehouse, selectedOrderIds, previewRoute]);
+  }, [orders, warehouse, selectedOrderIds, previewRoute, previewRoutes]);
 
   const displayRoutes = useMemo(() => {
     if (activeRoutes && Array.isArray(activeRoutes)) {
@@ -494,6 +502,55 @@ export function InteractiveMap({
 
     previewLayer.clearLayers();
 
+    if (Array.isArray(previewRoutes) && previewRoutes.length > 0) {
+      let combinedBounds = null;
+
+      previewRoutes.forEach((plan, index) => {
+        if (!plan?.geometry) return;
+        try {
+          const geojson = typeof plan.geometry === 'string'
+            ? JSON.parse(plan.geometry)
+            : plan.geometry;
+          const color = PREVIEW_COLORS[index % PREVIEW_COLORS.length];
+
+          const line = L.geoJSON(geojson, {
+            style: {
+              color,
+              weight: 5,
+              opacity: 0.9,
+              dashArray: '8, 8',
+              lineCap: 'round',
+              lineJoin: 'round',
+            },
+          });
+
+          const vehicleLabel = plan.vehicle
+            ? `${plan.vehicle.brand} (${plan.vehicle.licensePlate})`
+            : `Route #${index + 1}`;
+          const driverLabel = plan.driver?.fullName || 'Assigned';
+
+          line.bindPopup(`
+            <div style="font-family: inherit; font-size: 12px;">
+              <div style="font-weight: 700; color: ${color};">${vehicleLabel}</div>
+              <div style="color: #475569; margin-top: 2px;">Driver: ${driverLabel}</div>
+              <div style="color: #475569;">Distance: ${Number(plan.distanceKm || 0).toFixed(1)} km | Duration: ${plan.durationMin} min</div>
+            </div>
+          `);
+
+          previewLayer.addLayer(line);
+          const bounds = line.getBounds();
+          if (bounds.isValid()) {
+            combinedBounds = combinedBounds ? combinedBounds.extend(bounds) : bounds;
+          }
+        } catch {}
+      });
+
+      if (map && combinedBounds && combinedBounds.isValid()) {
+        map.fitBounds(combinedBounds, { padding: [40, 40] });
+      }
+      return;
+    }
+
     if (previewRoute?.geometry) {
       try {
         const geojson = typeof previewRoute.geometry === 'string'
@@ -529,7 +586,7 @@ export function InteractiveMap({
         }
       } catch {}
     }
-  }, [previewRoute]);
+  }, [previewRoute, previewRoutes]);
 
   useEffect(() => {
     const map = mapInstanceRef.current;

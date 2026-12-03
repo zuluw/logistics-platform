@@ -189,6 +189,24 @@ function applyWaypointOrder(orders, waypointsOrder) {
   return stopOrder.map((i) => orders[i]);
 }
 
+function sortOrdersByTimeWindows(orders) {
+  return [...orders].sort((a, b) => {
+    const aHasWindow = Boolean(a.timeWindowStart || a.timeWindowEnd);
+    const bHasWindow = Boolean(b.timeWindowStart || b.timeWindowEnd);
+    if (aHasWindow !== bHasWindow) {
+      return aHasWindow ? -1 : 1;
+    }
+    const aEnd = parseTimeToMinutes(a.timeWindowEnd) ?? 24 * 60;
+    const bEnd = parseTimeToMinutes(b.timeWindowEnd) ?? 24 * 60;
+    if (aEnd !== bEnd) {
+      return aEnd - bEnd;
+    }
+    const aStart = parseTimeToMinutes(a.timeWindowStart) ?? 0;
+    const bStart = parseTimeToMinutes(b.timeWindowStart) ?? 0;
+    return aStart - bStart;
+  });
+}
+
 async function planRouteWithTimeWindows(orders, warehouseCoords, routeDateStr, departureTime) {
   const departureMin = parseTimeToMinutes(departureTime) ?? 540;
   const coordinates = buildCoordinates(warehouseCoords, orders);
@@ -210,22 +228,7 @@ async function planRouteWithTimeWindows(orders, warehouseCoords, routeDateStr, d
     };
   }
 
-  const timeSortedOrders = [...orders].sort((a, b) => {
-    const aHasWindow = Boolean(a.timeWindowStart || a.timeWindowEnd);
-    const bHasWindow = Boolean(b.timeWindowStart || b.timeWindowEnd);
-    if (aHasWindow !== bHasWindow) {
-      return aHasWindow ? -1 : 1;
-    }
-    const aEnd = parseTimeToMinutes(a.timeWindowEnd) ?? 24 * 60;
-    const bEnd = parseTimeToMinutes(b.timeWindowEnd) ?? 24 * 60;
-    if (aEnd !== bEnd) {
-      return aEnd - bEnd;
-    }
-    const aStart = parseTimeToMinutes(a.timeWindowStart) ?? 0;
-    const bStart = parseTimeToMinutes(b.timeWindowStart) ?? 0;
-    return aStart - bStart;
-  });
-
+  const timeSortedOrders = sortOrdersByTimeWindows(orders);
   const sortedCoordinates = buildCoordinates(warehouseCoords, timeSortedOrders);
   const fixedOsrm = await osrmService.calculateFixedRoute(sortedCoordinates);
   const eval2 = evaluateSchedule(
@@ -239,9 +242,11 @@ async function planRouteWithTimeWindows(orders, warehouseCoords, routeDateStr, d
   if (eval2.hasViolation) {
     const vOrder = eval2.firstViolation.order;
     const windowLabel = `${vOrder.timeWindowStart || '00:00'}-${vOrder.timeWindowEnd}`;
-    throw ApiError.badRequest(
+    const err = ApiError.badRequest(
       `Cannot meet delivery time window for ${vOrder.customerName} (${windowLabel}, estimated arrival ${eval2.firstViolation.arrivalTime})`,
     );
+    err.violatingOrderId = vOrder.id;
+    throw err;
   }
 
   return {
@@ -249,6 +254,63 @@ async function planRouteWithTimeWindows(orders, warehouseCoords, routeDateStr, d
     orderedOrders: timeSortedOrders,
     schedule: eval2.schedule,
   };
+}
+
+async function planBestFeasibleSubset(candidateOrders, warehouseCoords, routeDateStr, departureTime) {
+  let remaining = [...candidateOrders];
+  const skippedOrders = [];
+
+  while (remaining.length > 0) {
+    try {
+      const plan = await planRouteWithTimeWindows(
+        remaining,
+        warehouseCoords,
+        routeDateStr,
+        departureTime,
+      );
+      return { plan, skippedOrders };
+    } catch (error) {
+      if (!error.violatingOrderId || remaining.length === 1) {
+        if (error.violatingOrderId) {
+          skippedOrders.push(...remaining);
+          return { plan: null, skippedOrders };
+        }
+        throw error;
+      }
+      const dropped = remaining.find((o) => o.id === error.violatingOrderId);
+      if (dropped) {
+        skippedOrders.push(dropped);
+      }
+      remaining = remaining.filter((o) => o.id !== error.violatingOrderId);
+    }
+  }
+
+  return { plan: null, skippedOrders };
+}
+
+function partitionOrdersByDateAndDeparture(orders, routeDateStr, departureMin) {
+  const eligible = [];
+  const ineligible = [];
+
+  for (const order of orders) {
+    const orderDateStr = toDateOnlyString(order.deliveryDate);
+    if (orderDateStr && orderDateStr !== routeDateStr) {
+      ineligible.push(order);
+      continue;
+    }
+
+    const endMin = parseTimeToMinutes(order.timeWindowEnd);
+    if (endMin !== null && endMin <= departureMin) {
+      ineligible.push(order);
+      continue;
+    }
+
+    eligible.push(order);
+  }
+
+  eligible.sort((a, b) => b.weightKg - a.weightKg || b.volumeM3 - a.volumeM3);
+
+  return { eligible, ineligible };
 }
 
 export class RoutesService {
@@ -279,6 +341,201 @@ export class RoutesService {
         estimatedArrivalTime: schedule[index]?.estimatedArrivalTime || null,
         estimatedArrival: schedule[index]?.estimatedArrival || null,
       })),
+    };
+  }
+
+  async autoAllocateRoute({ vehicleId, routeDate, departureTime = '09:00', warehouseCoords }) {
+    const vehicle = await prisma.vehicle.findUnique({
+      where: { id: vehicleId },
+      include: {
+        currentDriver: {
+          select: { id: true, fullName: true, email: true, phone: true },
+        },
+      },
+    });
+
+    if (!vehicle) {
+      throw ApiError.notFound('Vehicle not found');
+    }
+
+    if (vehicle.status !== 'AVAILABLE') {
+      throw ApiError.badRequest('Vehicle is not available');
+    }
+
+    const effectiveRouteDateStr = routeDate
+      ? toDateOnlyString(routeDate)
+      : new Date().toISOString().slice(0, 10);
+    const departureMin = parseTimeToMinutes(departureTime) ?? 540;
+
+    const pendingOrders = await prisma.order.findMany({
+      where: { status: 'PENDING' },
+    });
+
+    const { eligible } = partitionOrdersByDateAndDeparture(
+      pendingOrders,
+      effectiveRouteDateStr,
+      departureMin,
+    );
+
+    const packedOrders = [];
+    const skippedOrders = [];
+    let usedWeight = 0;
+    let usedVolume = 0;
+
+    for (const order of eligible) {
+      if (
+        usedWeight + order.weightKg <= vehicle.capacityKg &&
+        usedVolume + order.volumeM3 <= vehicle.volumeM3
+      ) {
+        packedOrders.push(order);
+        usedWeight += order.weightKg;
+        usedVolume += order.volumeM3;
+      } else {
+        skippedOrders.push(order);
+      }
+    }
+
+    if (packedOrders.length === 0) {
+      throw ApiError.badRequest('No pending orders fit this vehicle capacity and delivery schedule');
+    }
+
+    const { plan, skippedOrders: timeSkipped } = await planBestFeasibleSubset(
+      packedOrders,
+      warehouseCoords,
+      effectiveRouteDateStr,
+      departureTime,
+    );
+
+    if (!plan) {
+      throw ApiError.badRequest('No pending orders can meet their delivery time windows from the selected departure time');
+    }
+
+    const allSkipped = [...skippedOrders, ...timeSkipped];
+
+    return {
+      vehicle,
+      routeDate: effectiveRouteDateStr,
+      departureTime,
+      distanceKm: plan.osrmResult.distanceKm,
+      durationMin: plan.osrmResult.durationMin,
+      geometry: plan.osrmResult.geometry,
+      steps: plan.osrmResult.steps || [],
+      orderedOrders: plan.orderedOrders.map((order, index) => ({
+        ...order,
+        estimatedArrivalTime: plan.schedule[index]?.estimatedArrivalTime || null,
+        estimatedArrival: plan.schedule[index]?.estimatedArrival || null,
+      })),
+      selectedOrderIds: plan.orderedOrders.map((o) => o.id),
+      skippedOrders: allSkipped,
+    };
+  }
+
+  async autoDistributeFleet({ routeDate, departureTime = '09:00', warehouseCoords }) {
+    const availableVehicles = await prisma.vehicle.findMany({
+      where: {
+        status: 'AVAILABLE',
+        currentDriverId: { not: null },
+      },
+      include: {
+        currentDriver: {
+          select: { id: true, fullName: true, email: true, phone: true },
+        },
+      },
+      orderBy: { capacityKg: 'desc' },
+    });
+
+    if (availableVehicles.length === 0) {
+      throw ApiError.badRequest('No available vehicles with assigned drivers found');
+    }
+
+    const effectiveRouteDateStr = routeDate
+      ? toDateOnlyString(routeDate)
+      : new Date().toISOString().slice(0, 10);
+    const departureMin = parseTimeToMinutes(departureTime) ?? 540;
+
+    const pendingOrders = await prisma.order.findMany({
+      where: { status: 'PENDING' },
+    });
+
+    const { eligible, ineligible } = partitionOrdersByDateAndDeparture(
+      pendingOrders,
+      effectiveRouteDateStr,
+      departureMin,
+    );
+
+    if (eligible.length === 0) {
+      throw ApiError.badRequest('No eligible pending orders found for the selected date and departure time');
+    }
+
+    const bins = availableVehicles.map((vehicle) => ({
+      vehicle,
+      orders: [],
+      usedWeight: 0,
+      usedVolume: 0,
+    }));
+
+    const unassignedOrders = [...ineligible];
+
+    for (const order of eligible) {
+      const targetBin = bins.find(
+        (bin) =>
+          bin.usedWeight + order.weightKg <= bin.vehicle.capacityKg &&
+          bin.usedVolume + order.volumeM3 <= bin.vehicle.volumeM3
+      );
+
+      if (targetBin) {
+        targetBin.orders.push(order);
+        targetBin.usedWeight += order.weightKg;
+        targetBin.usedVolume += order.volumeM3;
+      } else {
+        unassignedOrders.push(order);
+      }
+    }
+
+    const plans = [];
+
+    for (const bin of bins) {
+      if (bin.orders.length === 0) continue;
+
+      const { plan, skippedOrders } = await planBestFeasibleSubset(
+        bin.orders,
+        warehouseCoords,
+        effectiveRouteDateStr,
+        departureTime,
+      );
+
+      if (skippedOrders.length > 0) {
+        unassignedOrders.push(...skippedOrders);
+      }
+
+      if (!plan) continue;
+
+      plans.push({
+        vehicle: bin.vehicle,
+        driver: bin.vehicle.currentDriver,
+        routeDate: effectiveRouteDateStr,
+        departureTime,
+        distanceKm: plan.osrmResult.distanceKm,
+        durationMin: plan.osrmResult.durationMin,
+        geometry: plan.osrmResult.geometry,
+        steps: plan.osrmResult.steps || [],
+        orderedOrders: plan.orderedOrders.map((order, index) => ({
+          ...order,
+          estimatedArrivalTime: plan.schedule[index]?.estimatedArrivalTime || null,
+          estimatedArrival: plan.schedule[index]?.estimatedArrival || null,
+        })),
+      });
+    }
+
+    if (plans.length === 0) {
+      throw ApiError.badRequest('Could not build any route within vehicle capacities and time windows');
+    }
+
+    return {
+      routeDate: effectiveRouteDateStr,
+      departureTime,
+      plans,
+      unassignedOrders,
     };
   }
 

@@ -1,8 +1,10 @@
 import { useState, useEffect } from 'react';
 import { Button } from '../../components/index.js';
-import { Route, Navigation, Clock, AlertTriangle, CheckCircle, RotateCcw, User, Printer, Calendar } from 'lucide-react';
+import { Route, Navigation, Clock, AlertTriangle, CheckCircle, RotateCcw, User, Printer, Calendar, Layers } from 'lucide-react';
 import { apiClient } from '../../api/client.js';
 import { printWaybill } from '../../utils/printWaybill.js';
+
+const PREVIEW_COLORS = ['#7c3aed', '#2563eb', '#059669', '#ea580c', '#db2777', '#0891b2'];
 
 export function RouteControlPanel({
   selectedVehicle,
@@ -12,7 +14,10 @@ export function RouteControlPanel({
   onRouteDateChange,
   onDepartureTimeChange,
   previewRoute = null,
+  fleetPreview = null,
   isCalculating = false,
+  isAutoAllocating = false,
+  isAutoDistributing = false,
   isCreating = false,
   cancellingRouteId = null,
   error = null,
@@ -20,6 +25,10 @@ export function RouteControlPanel({
   lastCreatedRoute = null,
   onDismissCreatedRoute,
   onCalculateRoute,
+  onAutoAllocate,
+  onAutoDistribute,
+  onConfirmFleetPlan,
+  onClearFleetPreview,
   onCreateRoute,
   onCancelRoute,
   onClearPreview,
@@ -74,6 +83,22 @@ export function RouteControlPanel({
     Boolean(departureTime) &&
     selectedVehicle.status === 'AVAILABLE';
 
+  const canAutoAllocate =
+    selectedVehicle &&
+    selectedVehicle.status === 'AVAILABLE' &&
+    Boolean(routeDate) &&
+    Boolean(departureTime) &&
+    !isCalculating &&
+    !isAutoAllocating &&
+    !isAutoDistributing;
+
+  const canAutoDistribute =
+    Boolean(routeDate) &&
+    Boolean(departureTime) &&
+    !isCalculating &&
+    !isAutoAllocating &&
+    !isAutoDistributing;
+
   const effectiveDriverId = selectedDriverId || selectedVehicle?.currentDriverId || selectedVehicle?.currentDriver?.id;
 
   const canCreate =
@@ -102,7 +127,7 @@ export function RouteControlPanel({
           <h2 className="text-base font-bold text-slate-900">Route Builder</h2>
         </div>
         <p className="text-xs text-slate-500 mt-1">
-          Combine fleet vehicle and orders pool to compute the optimal delivery route.
+          Combine fleet vehicle and orders pool manually, or run automated capacity-based allocation.
         </p>
       </div>
 
@@ -183,7 +208,7 @@ export function RouteControlPanel({
             </div>
           ) : (
             <p className="text-xs text-slate-400">
-              Please choose a vehicle from the Vehicles tab.
+              Choose a vehicle from the Vehicles tab, or use Auto-Distribute Fleet below.
             </p>
           )}
         </div>
@@ -355,22 +380,142 @@ export function RouteControlPanel({
 
           {selectedOrders.length === 0 && (
             <p className="text-xs text-slate-400">
-              Select orders from the Orders tab using checkboxes.
+              Select orders manually from the Orders tab or use automatic packing below.
             </p>
           )}
         </div>
 
-        {!previewRoute && (
-          <Button
-            variant="primary"
-            className="w-full gap-2 py-2.5 shadow-sm"
-            disabled={!canOptimize}
-            isLoading={isCalculating}
-            onClick={onCalculateRoute}
-          >
-            <Navigation className="h-4 w-4" />
-            <span>Optimize & Build Route</span>
-          </Button>
+        {!previewRoute && !fleetPreview && (
+          <div className="space-y-2">
+            <Button
+              variant="primary"
+              className="w-full gap-2 py-2.5 shadow-sm"
+              disabled={!canOptimize}
+              isLoading={isCalculating}
+              onClick={onCalculateRoute}
+            >
+              <Navigation className="h-4 w-4" />
+              <span>Optimize & Build Route</span>
+            </Button>
+
+            {selectedVehicle && onAutoAllocate && (
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full gap-2 py-2 text-xs border-indigo-200 text-indigo-700 hover:bg-indigo-50 bg-white"
+                disabled={!canAutoAllocate}
+                isLoading={isAutoAllocating}
+                onClick={onAutoAllocate}
+                title="Automatically pack heaviest pending orders fitting this vehicle capacity and schedule"
+              >
+                <Layers className="h-3.5 w-3.5" />
+                <span>Auto-Pack Orders for Vehicle</span>
+              </Button>
+            )}
+
+            {onAutoDistribute && (
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full gap-2 py-2 text-xs border-slate-300 text-slate-700 hover:bg-slate-50 bg-white"
+                disabled={!canAutoDistribute}
+                isLoading={isAutoDistributing}
+                onClick={onAutoDistribute}
+                title="Distribute all pending orders across all available fleet vehicles with assigned drivers"
+              >
+                <Layers className="h-3.5 w-3.5 text-slate-500" />
+                <span>Auto-Distribute Fleet</span>
+              </Button>
+            )}
+          </div>
+        )}
+
+        {fleetPreview && (
+          <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 space-y-3.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-indigo-700">
+                <Layers className="h-4 w-4 text-indigo-600" />
+                <span>Auto-Distribution Plan ({fleetPreview.plans?.length || 0} routes)</span>
+              </div>
+              <button
+                type="button"
+                onClick={onClearFleetPreview}
+                className="text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
+                title="Discard Fleet Plan"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5 max-h-72 overflow-y-auto pr-0.5">
+              {(fleetPreview.plans || []).map((plan, idx) => {
+                const color = PREVIEW_COLORS[idx % PREVIEW_COLORS.length];
+                return (
+                  <div
+                    key={plan.vehicle?.id || idx}
+                    className="rounded-lg bg-white border border-indigo-100 p-2.5 space-y-2 text-xs shadow-2xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: color }}
+                        />
+                        <span className="font-bold text-slate-900 truncate">
+                          {plan.vehicle?.brand} ({plan.vehicle?.licensePlate})
+                        </span>
+                      </div>
+                      <span className="text-[11px] font-semibold text-slate-600 shrink-0">
+                        {Number(plan.distanceKm || 0).toFixed(1)} km &bull; {plan.durationMin} min
+                      </span>
+                    </div>
+
+                    <div className="text-[11px] text-slate-500">
+                      Driver: <strong className="text-slate-700">{plan.driver?.fullName || 'Unassigned'}</strong>
+                    </div>
+
+                    <div className="divide-y divide-slate-100 border-t border-slate-100 pt-1">
+                      {(plan.orderedOrders || []).map((order, stopIdx) => (
+                        <div key={order.id} className="py-1 flex items-center justify-between gap-2 text-[11px]">
+                          <span className="truncate text-slate-700">
+                            <strong className="text-slate-900">#{stopIdx + 1}</strong> {order.customerName}
+                          </span>
+                          {order.estimatedArrivalTime && (
+                            <span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-1.5 py-0.2 rounded shrink-0">
+                              ETA {order.estimatedArrivalTime}
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {fleetPreview.unassignedOrders?.length > 0 && (
+              <div className="rounded-lg bg-amber-50 border border-amber-200 p-2.5 text-[11px] text-amber-800 space-y-1">
+                <div className="font-semibold flex items-center gap-1.5">
+                  <AlertTriangle className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                  <span>{fleetPreview.unassignedOrders.length} order(s) left unassigned</span>
+                </div>
+                <p className="text-amber-700">
+                  Exceeded fleet capacity, delivery date, or time windows.
+                </p>
+              </div>
+            )}
+
+            <Button
+              variant="primary"
+              className="w-full gap-1.5 text-xs bg-emerald-600 hover:bg-emerald-700 focus:ring-emerald-500"
+              disabled={!fleetPreview.plans?.length || isCreating}
+              isLoading={isCreating}
+              onClick={onConfirmFleetPlan}
+            >
+              <CheckCircle className="h-3.5 w-3.5" />
+              <span>Confirm & Dispatch All ({fleetPreview.plans?.length || 0})</span>
+            </Button>
+          </div>
         )}
 
         {previewRoute && (
@@ -442,6 +587,12 @@ export function RouteControlPanel({
                 ))}
               </div>
             </div>
+
+            {previewRoute.skippedOrders?.length > 0 && (
+              <div className="rounded-lg bg-amber-50 border border-amber-200 p-2.5 text-[11px] text-amber-800">
+                {previewRoute.skippedOrders.length} order(s) did not fit capacity or time windows and remained PENDING.
+              </div>
+            )}
 
             {!effectiveDriverId && (
               <p className="text-xs text-rose-600 font-medium">
