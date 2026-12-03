@@ -22,6 +22,14 @@ const customerNameSchema = z
   .max(150, 'Customer name must not exceed 150 characters')
   .refine((val) => /\p{L}/u.test(val), 'Customer name must contain at least one letter');
 
+const deliveryDateSchema = z
+  .string()
+  .trim()
+  .regex(/^\d{4}-\d{2}-\d{2}(T.*)?$/, 'Delivery date must be in YYYY-MM-DD format')
+  .refine((val) => !isNaN(Date.parse(val)), 'Invalid delivery date')
+  .optional()
+  .nullable();
+
 const timeWindowSchema = z
   .string()
   .trim()
@@ -53,6 +61,7 @@ export const createOrderSchema = z
       .nullable(),
     weightKg: z.number().positive('Weight must be greater than 0'),
     volumeM3: z.number().positive('Volume must be greater than 0'),
+    deliveryDate: deliveryDateSchema,
     timeWindowStart: timeWindowSchema,
     timeWindowEnd: timeWindowSchema,
   })
@@ -108,6 +117,7 @@ export const updateOrderSchema = z
     longitude: z.number().min(-180).max(180).optional().nullable(),
     weightKg: z.number().positive('Weight must be greater than 0').optional(),
     volumeM3: z.number().positive('Volume must be greater than 0').optional(),
+    deliveryDate: deliveryDateSchema,
     timeWindowStart: timeWindowSchema,
     timeWindowEnd: timeWindowSchema,
     status: z.enum(['PENDING', 'ASSIGNED', 'IN_TRANSIT', 'DELIVERED', 'CANCELLED']).optional(),
@@ -140,8 +150,15 @@ export const queryOrderSchema = z.object({
   page: z.coerce.number().int().positive().default(1),
   limit: z.coerce.number().int().positive().max(500).default(100),
   status: z.enum(['PENDING', 'ASSIGNED', 'IN_TRANSIT', 'DELIVERED', 'CANCELLED']).optional(),
+  deliveryDate: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Delivery date must be in YYYY-MM-DD format')
+    .optional(),
   search: z.string().optional(),
-  sortBy: z.enum(['createdAt', 'customerName', 'status', 'weightKg', 'volumeM3']).default('createdAt'),
+  sortBy: z
+    .enum(['createdAt', 'customerName', 'status', 'weightKg', 'volumeM3', 'deliveryDate', 'timeWindowStart'])
+    .default('createdAt'),
   order: z.enum(['asc', 'desc']).default('desc'),
 });
 

@@ -95,6 +95,8 @@ async function main() {
     },
   });
 
+  const todayDate = new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`);
+
   const ordersData = [
     {
       customerName: 'TechnoSphera LLC',
@@ -104,6 +106,9 @@ async function main() {
       longitude: 27.5503,
       weightKg: 150.0,
       volumeM3: 1.2,
+      deliveryDate: todayDate,
+      timeWindowStart: '09:00',
+      timeWindowEnd: '12:00',
       status: OrderStatus.PENDING,
     },
     {
@@ -114,6 +119,9 @@ async function main() {
       longitude: 27.5518,
       weightKg: 280.0,
       volumeM3: 1.8,
+      deliveryDate: todayDate,
+      timeWindowStart: '09:00',
+      timeWindowEnd: '13:00',
       status: OrderStatus.PENDING,
     },
     {
@@ -124,6 +132,9 @@ async function main() {
       longitude: 27.4872,
       weightKg: 420.0,
       volumeM3: 2.5,
+      deliveryDate: todayDate,
+      timeWindowStart: '10:00',
+      timeWindowEnd: '14:00',
       status: OrderStatus.PENDING,
     },
     {
@@ -134,6 +145,9 @@ async function main() {
       longitude: 27.5684,
       weightKg: 210.0,
       volumeM3: 1.4,
+      deliveryDate: todayDate,
+      timeWindowStart: '10:00',
+      timeWindowEnd: '15:00',
       status: OrderStatus.PENDING,
     },
     {
@@ -144,6 +158,9 @@ async function main() {
       longitude: 27.5892,
       weightKg: 310.0,
       volumeM3: 2.0,
+      deliveryDate: todayDate,
+      timeWindowStart: '09:30',
+      timeWindowEnd: '16:00',
       status: OrderStatus.PENDING,
     },
     {
@@ -154,6 +171,9 @@ async function main() {
       longitude: 27.4984,
       weightKg: 190.0,
       volumeM3: 1.1,
+      deliveryDate: todayDate,
+      timeWindowStart: '11:00',
+      timeWindowEnd: '18:00',
       status: OrderStatus.PENDING,
     },
   ];
@@ -179,3 +199,4 @@ main()
   .finally(async () => {
     await prisma.$disconnect();
   });
+  

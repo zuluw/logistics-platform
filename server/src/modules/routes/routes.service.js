@@ -30,7 +30,85 @@ function attachSteps(route) {
   return { ...route, steps };
 }
 
-async function resolveAndValidate(vehicleId, orderIds) {
+function parseTimeToMinutes(timeStr) {
+  if (!timeStr || typeof timeStr !== 'string') return null;
+  const parts = timeStr.split(':');
+  if (parts.length !== 2) return null;
+  const hours = Number(parts[0]);
+  const mins = Number(parts[1]);
+  if (!Number.isFinite(hours) || !Number.isFinite(mins)) return null;
+  return hours * 60 + mins;
+}
+
+function formatMinutesToTime(totalMinutes) {
+  const normalized = Math.max(0, Math.round(totalMinutes));
+  const hours = Math.floor(normalized / 60) % 24;
+  const mins = normalized % 60;
+  return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
+}
+
+function buildArrivalDate(dateStr, totalMinutes) {
+  const normalized = Math.max(0, Math.round(totalMinutes));
+  const dayOffset = Math.floor(normalized / 1440);
+  const timeMinutes = normalized % 1440;
+  const baseDate = new Date(`${dateStr}T00:00:00.000Z`);
+  baseDate.setUTCDate(baseDate.getUTCDate() + dayOffset);
+  const hhmm = formatMinutesToTime(timeMinutes);
+  return new Date(`${baseDate.toISOString().slice(0, 10)}T${hhmm}:00.000Z`);
+}
+
+function toDateOnlyString(value) {
+  if (!value) return null;
+  const parsed = new Date(value);
+  if (isNaN(parsed.getTime())) return null;
+  return parsed.toISOString().slice(0, 10);
+}
+
+function evaluateSchedule(orderedOrders, legDurationsSec, totalDurationMin, departureMin, dateStr) {
+  let currentMin = departureMin;
+  let hasViolation = false;
+  let firstViolation = null;
+  const schedule = [];
+
+  for (let i = 0; i < orderedOrders.length; i += 1) {
+    const order = orderedOrders[i];
+    let travelMin = 0;
+    if (Array.isArray(legDurationsSec) && legDurationsSec[i] !== undefined) {
+      travelMin = Math.max(1, Math.round(legDurationsSec[i] / 60));
+    } else if (orderedOrders.length > 0 && totalDurationMin > 0) {
+      travelMin = Math.max(1, Math.round(totalDurationMin / orderedOrders.length));
+    }
+
+    const rawArrivalMin = currentMin + travelMin;
+    const startMin = parseTimeToMinutes(order.timeWindowStart);
+    const endMin = parseTimeToMinutes(order.timeWindowEnd);
+
+    const effectiveArrivalMin =
+      startMin !== null && rawArrivalMin < startMin ? startMin : rawArrivalMin;
+
+    const isLate = endMin !== null && effectiveArrivalMin > endMin;
+    if (isLate && !hasViolation) {
+      hasViolation = true;
+      firstViolation = {
+        order,
+        arrivalTime: formatMinutesToTime(effectiveArrivalMin),
+      };
+    }
+
+    schedule.push({
+      orderId: order.id,
+      arrivalMinutes: effectiveArrivalMin,
+      estimatedArrivalTime: formatMinutesToTime(effectiveArrivalMin),
+      estimatedArrival: buildArrivalDate(dateStr, effectiveArrivalMin),
+    });
+
+    currentMin = effectiveArrivalMin;
+  }
+
+  return { hasViolation, firstViolation, schedule };
+}
+
+async function resolveAndValidate(vehicleId, orderIds, routeDate) {
   const vehicle = await prisma.vehicle.findUnique({ where: { id: vehicleId } });
 
   if (!vehicle) {
@@ -54,6 +132,35 @@ async function resolveAndValidate(vehicleId, orderIds) {
     throw ApiError.badRequest('All orders must have PENDING status');
   }
 
+  const explicitRouteDateStr = routeDate ? toDateOnlyString(routeDate) : null;
+  const orderDates = orders
+    .map((o) => toDateOnlyString(o.deliveryDate))
+    .filter(Boolean);
+  const distinctOrderDates = [...new Set(orderDates)];
+
+  if (!explicitRouteDateStr && distinctOrderDates.length > 1) {
+    throw ApiError.badRequest(
+      `Selected orders have different delivery dates (${distinctOrderDates.join(', ')})`,
+    );
+  }
+
+  const effectiveRouteDateStr =
+    explicitRouteDateStr || distinctOrderDates[0] || new Date().toISOString().slice(0, 10);
+
+  if (explicitRouteDateStr) {
+    const mismatchedOrder = orders.find((o) => {
+      const orderDateStr = toDateOnlyString(o.deliveryDate);
+      return orderDateStr && orderDateStr !== explicitRouteDateStr;
+    });
+
+    if (mismatchedOrder) {
+      const orderDateStr = toDateOnlyString(mismatchedOrder.deliveryDate);
+      throw ApiError.badRequest(
+        `Order for ${mismatchedOrder.customerName} is scheduled for ${orderDateStr}, which does not match route date ${explicitRouteDateStr}`,
+      );
+    }
+  }
+
   const totalWeight = orders.reduce((sum, o) => sum + o.weightKg, 0);
   if (totalWeight > vehicle.capacityKg) {
     throw ApiError.badRequest(
@@ -68,7 +175,7 @@ async function resolveAndValidate(vehicleId, orderIds) {
     );
   }
 
-  return { vehicle, orders };
+  return { vehicle, orders, effectiveRouteDateStr };
 }
 
 function buildCoordinates(warehouseCoords, orders) {
@@ -82,34 +189,120 @@ function applyWaypointOrder(orders, waypointsOrder) {
   return stopOrder.map((i) => orders[i]);
 }
 
+async function planRouteWithTimeWindows(orders, warehouseCoords, routeDateStr, departureTime) {
+  const departureMin = parseTimeToMinutes(departureTime) ?? 540;
+  const coordinates = buildCoordinates(warehouseCoords, orders);
+  const osrmTrip = await osrmService.optimizeTrip(coordinates);
+  const orderedOrders = applyWaypointOrder(orders, osrmTrip.waypointsOrder);
+  const eval1 = evaluateSchedule(
+    orderedOrders,
+    osrmTrip.legDurationsSec,
+    osrmTrip.durationMin,
+    departureMin,
+    routeDateStr,
+  );
+
+  if (!eval1.hasViolation) {
+    return {
+      osrmResult: osrmTrip,
+      orderedOrders,
+      schedule: eval1.schedule,
+    };
+  }
+
+  const timeSortedOrders = [...orders].sort((a, b) => {
+    const aHasWindow = Boolean(a.timeWindowStart || a.timeWindowEnd);
+    const bHasWindow = Boolean(b.timeWindowStart || b.timeWindowEnd);
+    if (aHasWindow !== bHasWindow) {
+      return aHasWindow ? -1 : 1;
+    }
+    const aEnd = parseTimeToMinutes(a.timeWindowEnd) ?? 24 * 60;
+    const bEnd = parseTimeToMinutes(b.timeWindowEnd) ?? 24 * 60;
+    if (aEnd !== bEnd) {
+      return aEnd - bEnd;
+    }
+    const aStart = parseTimeToMinutes(a.timeWindowStart) ?? 0;
+    const bStart = parseTimeToMinutes(b.timeWindowStart) ?? 0;
+    return aStart - bStart;
+  });
+
+  const sortedCoordinates = buildCoordinates(warehouseCoords, timeSortedOrders);
+  const fixedOsrm = await osrmService.calculateFixedRoute(sortedCoordinates);
+  const eval2 = evaluateSchedule(
+    timeSortedOrders,
+    fixedOsrm.legDurationsSec,
+    fixedOsrm.durationMin,
+    departureMin,
+    routeDateStr,
+  );
+
+  if (eval2.hasViolation) {
+    const vOrder = eval2.firstViolation.order;
+    const windowLabel = `${vOrder.timeWindowStart || '00:00'}-${vOrder.timeWindowEnd}`;
+    throw ApiError.badRequest(
+      `Cannot meet delivery time window for ${vOrder.customerName} (${windowLabel}, estimated arrival ${eval2.firstViolation.arrivalTime})`,
+    );
+  }
+
+  return {
+    osrmResult: fixedOsrm,
+    orderedOrders: timeSortedOrders,
+    schedule: eval2.schedule,
+  };
+}
+
 export class RoutesService {
-  async calculateRoute({ vehicleId, orderIds, warehouseCoords }) {
-    const { vehicle, orders } = await resolveAndValidate(vehicleId, orderIds);
-    const coordinates = buildCoordinates(warehouseCoords, orders);
-    const osrmResult = await osrmService.optimizeTrip(coordinates);
-    const orderedOrders = applyWaypointOrder(orders, osrmResult.waypointsOrder);
+  async calculateRoute({ vehicleId, orderIds, routeDate, departureTime = '09:00', warehouseCoords }) {
+    const { vehicle, orders, effectiveRouteDateStr } = await resolveAndValidate(
+      vehicleId,
+      orderIds,
+      routeDate,
+    );
+
+    const { osrmResult, orderedOrders, schedule } = await planRouteWithTimeWindows(
+      orders,
+      warehouseCoords,
+      effectiveRouteDateStr,
+      departureTime,
+    );
 
     return {
       vehicle,
+      routeDate: effectiveRouteDateStr,
+      departureTime,
       distanceKm: osrmResult.distanceKm,
       durationMin: osrmResult.durationMin,
       geometry: osrmResult.geometry,
       steps: osrmResult.steps || [],
-      orderedOrders,
+      orderedOrders: orderedOrders.map((order, index) => ({
+        ...order,
+        estimatedArrivalTime: schedule[index]?.estimatedArrivalTime || null,
+        estimatedArrival: schedule[index]?.estimatedArrival || null,
+      })),
     };
   }
 
-  async createRoute(dispatcherId, { vehicleId, driverId, routeDate, orderIds, warehouseCoords }) {
-    const { vehicle, orders } = await resolveAndValidate(vehicleId, orderIds);
+  async createRoute(
+    dispatcherId,
+    { vehicleId, driverId, routeDate, departureTime = '09:00', orderIds, warehouseCoords },
+  ) {
+    const { orders, effectiveRouteDateStr } = await resolveAndValidate(
+      vehicleId,
+      orderIds,
+      routeDate,
+    );
 
     const driver = await prisma.user.findUnique({ where: { id: driverId } });
     if (!driver || driver.role !== 'DRIVER') {
       throw ApiError.badRequest('Driver not found or user does not have the DRIVER role');
     }
 
-    const coordinates = buildCoordinates(warehouseCoords, orders);
-    const osrmResult = await osrmService.optimizeTrip(coordinates);
-    const orderedOrders = applyWaypointOrder(orders, osrmResult.waypointsOrder);
+    const { osrmResult, orderedOrders, schedule } = await planRouteWithTimeWindows(
+      orders,
+      warehouseCoords,
+      effectiveRouteDateStr,
+      departureTime,
+    );
 
     const geomObj = typeof osrmResult.geometry === 'string'
       ? JSON.parse(osrmResult.geometry)
@@ -119,6 +312,8 @@ export class RoutesService {
       ...geomObj,
       steps: osrmResult.steps || [],
     });
+
+    const routeDateTimestamp = new Date(`${effectiveRouteDateStr}T${departureTime}:00.000Z`);
 
     const route = await prisma.$transaction(async (tx) => {
       const created = await tx.route.create({
@@ -130,7 +325,7 @@ export class RoutesService {
           vehicleId,
           driverId,
           dispatcherId,
-          ...(routeDate ? { routeDate: new Date(routeDate) } : {}),
+          routeDate: routeDateTimestamp,
         },
       });
 
@@ -139,6 +334,7 @@ export class RoutesService {
           routeId: created.id,
           orderId: order.id,
           stopSequence: index + 1,
+          estimatedArrival: schedule[index]?.estimatedArrival || null,
         })),
       });
 

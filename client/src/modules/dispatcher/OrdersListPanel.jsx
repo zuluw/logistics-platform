@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react';
 import { Button, Input } from '../../components/index.js';
-import { Plus, Search, Package, CheckSquare, Square, Download, Edit2, Trash2 } from 'lucide-react';
+import { Plus, Search, Package, CheckSquare, Square, Download, Edit2, Trash2, Calendar, Clock } from 'lucide-react';
 import { exportOrdersToCsv } from '../../utils/exportCsv.js';
 
 function getStatusBadge(status) {
@@ -23,6 +23,16 @@ function getStatusBadge(status) {
   );
 }
 
+function formatDeliveryDate(value) {
+  if (!value) return 'Any date';
+  return String(value).slice(0, 10);
+}
+
+function formatTimeWindow(start, end) {
+  if (!start && !end) return 'Any time';
+  return `${start || '00:00'} - ${end || '23:59'}`;
+}
+
 export function OrdersListPanel({
   orders = [],
   selectedOrderIds = [],
@@ -35,10 +45,14 @@ export function OrdersListPanel({
 }) {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [dateFilter, setDateFilter] = useState('');
 
   const filteredOrders = useMemo(() => {
     return orders.filter((order) => {
       const matchesStatus = statusFilter === 'ALL' || order.status === statusFilter;
+      const matchesDate =
+        !dateFilter ||
+        (order.deliveryDate && String(order.deliveryDate).slice(0, 10) === dateFilter);
       const term = search.toLowerCase().trim();
       const matchesSearch =
         !term ||
@@ -46,9 +60,9 @@ export function OrdersListPanel({
         order.deliveryAddress?.toLowerCase().includes(term) ||
         order.customerPhone?.toLowerCase().includes(term);
 
-      return matchesStatus && matchesSearch;
+      return matchesStatus && matchesDate && matchesSearch;
     });
-  }, [orders, statusFilter, search]);
+  }, [orders, statusFilter, dateFilter, search]);
 
   const pendingOrders = useMemo(() => {
     return filteredOrders.filter((o) => o.status === 'PENDING');
@@ -122,6 +136,30 @@ export function OrdersListPanel({
           </div>
         </div>
 
+        <div className="flex items-center justify-between gap-2 text-xs text-slate-600">
+          <div className="flex items-center gap-1.5">
+            <Calendar className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+            <span className="text-[11px] font-medium text-slate-500">Delivery date:</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <input
+              type="date"
+              value={dateFilter}
+              onChange={(e) => setDateFilter(e.target.value)}
+              className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer"
+            />
+            {dateFilter && (
+              <button
+                type="button"
+                onClick={() => setDateFilter('')}
+                className="text-xs text-slate-400 hover:text-slate-600 underline cursor-pointer"
+              >
+                Reset
+              </button>
+            )}
+          </div>
+        </div>
+
         <div className="flex items-center justify-between text-xs text-slate-500 pt-1">
           <div className="flex items-center gap-2">
             <button
@@ -156,7 +194,7 @@ export function OrdersListPanel({
           <div className="py-12 text-center text-slate-400">
             <Package className="h-8 w-8 mx-auto mb-2 opacity-50" />
             <p className="text-xs font-medium text-slate-600">No orders found</p>
-            <p className="text-[11px] text-slate-400 mt-0.5">Try adjusting search or status filters</p>
+            <p className="text-[11px] text-slate-400 mt-0.5">Try adjusting search, date, or status filters</p>
           </div>
         ) : (
           filteredOrders.map((order) => {
@@ -223,7 +261,21 @@ export function OrdersListPanel({
                   </div>
                 </div>
 
-                <div className="mt-2.5 pt-2 border-t border-slate-100/80 flex items-center justify-between text-[11px] text-slate-500">
+                <div className="mt-2 flex items-center gap-3 text-[11px] text-slate-500">
+                  <span className="inline-flex items-center gap-1">
+                    <Calendar className="h-3 w-3 text-slate-400" />
+                    <strong className="text-slate-700 font-medium">{formatDeliveryDate(order.deliveryDate)}</strong>
+                  </span>
+                  <span>•</span>
+                  <span className="inline-flex items-center gap-1">
+                    <Clock className="h-3 w-3 text-slate-400" />
+                    <strong className="text-slate-700 font-medium">
+                      {formatTimeWindow(order.timeWindowStart, order.timeWindowEnd)}
+                    </strong>
+                  </span>
+                </div>
+
+                <div className="mt-2 pt-2 border-t border-slate-100/80 flex items-center justify-between text-[11px] text-slate-500">
                   <div className="flex items-center gap-3">
                     <span>
                       Weight: <strong className="text-slate-700">{order.weightKg} kg</strong>

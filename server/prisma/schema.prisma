@@ -34,14 +34,14 @@ enum RouteStatus {
 }
 
 model User {
-  id            String    @id @default(uuid())
-  email         String    @unique
-  passwordHash  String    @map("password_hash")
-  fullName      String    @map("full_name")
-  role          Role      @default(DISPATCHER)
-  phone         String?
-  createdAt     DateTime  @default(now()) @map("created_at")
-  updatedAt     DateTime  @updatedAt @map("updated_at")
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  fullName     String   @map("full_name")
+  role         Role     @default(DISPATCHER)
+  phone        String?
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
 
   vehiclesAssigned Vehicle[] @relation("DriverVehicle")
   routesCreated    Route[]   @relation("DispatcherRoutes")
@@ -60,49 +60,51 @@ model Vehicle {
   currentDriverId String?       @map("current_driver_id")
   createdAt       DateTime      @default(now()) @map("created_at")
 
-  currentDriver   User?         @relation("DriverVehicle", fields: [currentDriverId], references: [id])
-  routes          Route[]
+  currentDriver User?   @relation("DriverVehicle", fields: [currentDriverId], references: [id])
+  routes        Route[]
 
   @@map("vehicles")
 }
 
 model Order {
-  id               String      @id @default(uuid())
-  customerName     String      @map("customer_name")
-  customerPhone    String      @map("customer_phone")
-  deliveryAddress  String      @map("delivery_address")
-  latitude         Float
-  longitude        Float
-  weightKg         Float       @map("weight_kg")
-  volumeM3         Float       @map("volume_m3")
-  timeWindowStart  String?     @map("time_window_start")
-  timeWindowEnd    String?     @map("time_window_end")
-  status           OrderStatus @default(PENDING)
-  createdAt        DateTime    @default(now()) @map("created_at")
+  id              String      @id @default(uuid())
+  customerName    String      @map("customer_name")
+  customerPhone   String      @map("customer_phone")
+  deliveryAddress String      @map("delivery_address")
+  latitude        Float
+  longitude       Float
+  weightKg        Float       @map("weight_kg")
+  volumeM3        Float       @map("volume_m3")
+  deliveryDate    DateTime?   @map("delivery_date")
+  timeWindowStart String?     @map("time_window_start")
+  timeWindowEnd   String?     @map("time_window_end")
+  status          OrderStatus @default(PENDING)
+  createdAt       DateTime    @default(now()) @map("created_at")
 
-  routePoint       RoutePoint?
+  routePoint RoutePoint?
 
   @@index([status])
+  @@index([deliveryDate])
   @@index([latitude, longitude])
   @@map("orders")
 }
 
 model Route {
-  id                String      @id @default(uuid())
-  routeDate         DateTime    @default(now()) @map("route_date")
-  status            RouteStatus @default(DRAFT)
-  totalDistanceKm   Float       @default(0.0) @map("total_distance_km")
-  totalDurationMin  Int         @default(0) @map("total_duration_min")
-  polylineGeometry  String?     @map("polyline_geometry") @db.Text
-  vehicleId         String      @map("vehicle_id")
-  driverId          String      @map("driver_id")
-  dispatcherId      String      @map("dispatcher_id")
-  createdAt         DateTime    @default(now()) @map("created_at")
+  id               String      @id @default(uuid())
+  routeDate        DateTime    @default(now()) @map("route_date")
+  status           RouteStatus @default(DRAFT)
+  totalDistanceKm  Float       @default(0.0) @map("total_distance_km")
+  totalDurationMin Int         @default(0) @map("total_duration_min")
+  polylineGeometry String?     @map("polyline_geometry") @db.Text
+  vehicleId        String      @map("vehicle_id")
+  driverId         String      @map("driver_id")
+  dispatcherId     String      @map("dispatcher_id")
+  createdAt        DateTime    @default(now()) @map("created_at")
 
-  vehicle           Vehicle     @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
-  driver            User        @relation("DriverRoutes", fields: [driverId], references: [id], onDelete: Restrict)
-  dispatcher        User        @relation("DispatcherRoutes", fields: [dispatcherId], references: [id], onDelete: Restrict)
-  routePoints       RoutePoint[]
+  vehicle     Vehicle      @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  driver      User         @relation("DriverRoutes", fields: [driverId], references: [id], onDelete: Restrict)
+  dispatcher  User         @relation("DispatcherRoutes", fields: [dispatcherId], references: [id], onDelete: Restrict)
+  routePoints RoutePoint[]
 
   @@index([status, routeDate])
   @@map("routes")
@@ -116,8 +118,8 @@ model RoutePoint {
   estimatedArrival DateTime? @map("estimated_arrival")
   actualArrival    DateTime? @map("actual_arrival")
 
-  route            Route     @relation(fields: [routeId], references: [id], onDelete: Cascade)
-  order            Order     @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  route Route @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  order Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
 
   @@index([routeId, stopSequence])
   @@map("route_points")

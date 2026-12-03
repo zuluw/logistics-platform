@@ -42,6 +42,19 @@ function formatStepInstruction(step) {
   return `Continue ${street || 'straight'}`.trim();
 }
 
+function extractSteps(legs) {
+  return (legs || [])
+    .flatMap((leg) => leg.steps || [])
+    .map((step) => ({
+      instruction: formatStepInstruction(step),
+      streetName: step.name || 'Unnamed Road',
+      distanceMeters: Math.round(step.distance || 0),
+      type: step.maneuver?.type || 'turn',
+      modifier: step.maneuver?.modifier || '',
+      location: step.maneuver?.location || [0, 0],
+    }));
+}
+
 export class OsrmService {
   async optimizeTrip(coordinates) {
     const coordsString = coordinates.map(([lng, lat]) => `${lng},${lat}`).join(';');
@@ -73,23 +86,52 @@ export class OsrmService {
     const { distance, duration, geometry } = trip;
     const { waypoints } = body;
 
-    const steps = (trip.legs || [])
-      .flatMap((leg) => leg.steps || [])
-      .map((step) => ({
-        instruction: formatStepInstruction(step),
-        streetName: step.name || 'Unnamed Road',
-        distanceMeters: Math.round(step.distance || 0),
-        type: step.maneuver?.type || 'turn',
-        modifier: step.maneuver?.modifier || '',
-        location: step.maneuver?.location || [0, 0],
-      }));
+    return {
+      distanceKm: distance / 1000,
+      durationMin: Math.round(duration / 60),
+      geometry: JSON.stringify(geometry),
+      steps: extractSteps(trip.legs),
+      legDurationsSec: (trip.legs || []).map((leg) => Math.round(leg.duration || 0)),
+      waypointsOrder: waypoints.map((w) => w.waypoint_index),
+    };
+  }
+
+  async calculateFixedRoute(coordinates) {
+    const coordsString = coordinates.map(([lng, lat]) => `${lng},${lat}`).join(';');
+    const url = `${env.OSRM_API_URL}/route/v1/driving/${coordsString}?geometries=geojson&overview=full&steps=true`;
+
+    let response;
+    try {
+      response = await fetch(url);
+    } catch {
+      throw ApiError.badRequest('Failed to calculate route via OSRM service');
+    }
+
+    if (!response.ok) {
+      throw ApiError.badRequest('Failed to calculate route via OSRM service');
+    }
+
+    let body;
+    try {
+      body = await response.json();
+    } catch {
+      throw ApiError.badRequest('Failed to calculate route via OSRM service');
+    }
+
+    if (body.code !== 'Ok' || !body.routes?.length) {
+      throw ApiError.badRequest('Failed to calculate route via OSRM service');
+    }
+
+    const route = body.routes[0];
+    const { distance, duration, geometry } = route;
 
     return {
       distanceKm: distance / 1000,
       durationMin: Math.round(duration / 60),
       geometry: JSON.stringify(geometry),
-      steps,
-      waypointsOrder: waypoints.map((w) => w.waypoint_index),
+      steps: extractSteps(route.legs),
+      legDurationsSec: (route.legs || []).map((leg) => Math.round(leg.duration || 0)),
+      waypointsOrder: coordinates.map((_, index) => index),
     };
   }
 }
