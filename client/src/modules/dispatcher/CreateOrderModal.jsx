@@ -3,6 +3,14 @@ import { Modal, Button, Input } from '../../components/index.js';
 import { apiClient } from '../../api/client.js';
 import { MapPin, Search } from 'lucide-react';
 
+function getTodayDateInput() {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
 const EMPTY_FORM = {
   customerName: '',
   customerPhone: '',
@@ -11,6 +19,7 @@ const EMPTY_FORM = {
   volumeM3: '',
   latitude: '',
   longitude: '',
+  deliveryDate: '',
   timeWindowStart: '',
   timeWindowEnd: '',
   status: 'PENDING',
@@ -37,6 +46,9 @@ export function CreateOrderModal({ isOpen, onClose, onSubmit, initialCoords, ord
         volumeM3: orderToEdit.volumeM3 !== undefined ? String(orderToEdit.volumeM3) : '',
         latitude: orderToEdit.latitude !== undefined ? String(orderToEdit.latitude) : '',
         longitude: orderToEdit.longitude !== undefined ? String(orderToEdit.longitude) : '',
+        deliveryDate: orderToEdit.deliveryDate
+          ? String(orderToEdit.deliveryDate).slice(0, 10)
+          : getTodayDateInput(),
         timeWindowStart: orderToEdit.timeWindowStart || '',
         timeWindowEnd: orderToEdit.timeWindowEnd || '',
         status: orderToEdit.status || 'PENDING',
@@ -45,6 +57,7 @@ export function CreateOrderModal({ isOpen, onClose, onSubmit, initialCoords, ord
       const hasInitialCoords = Boolean(initialCoords?.lat && initialCoords?.lng);
       setFormData({
         ...EMPTY_FORM,
+        deliveryDate: getTodayDateInput(),
         latitude: hasInitialCoords ? String(initialCoords.lat) : '',
         longitude: hasInitialCoords ? String(initialCoords.lng) : '',
       });
@@ -133,6 +146,10 @@ export function CreateOrderModal({ isOpen, onClose, onSubmit, initialCoords, ord
         throw new Error('Longitude must be between -180 and 180');
       }
 
+      if (!formData.deliveryDate || !/^\d{4}-\d{2}-\d{2}$/.test(formData.deliveryDate)) {
+        throw new Error('Please select a valid delivery date');
+      }
+
       const payload = {
         customerName: formData.customerName.trim(),
         customerPhone: formData.customerPhone.trim(),
@@ -141,6 +158,7 @@ export function CreateOrderModal({ isOpen, onClose, onSubmit, initialCoords, ord
         volumeM3: Number(formData.volumeM3),
         latitude: latNum,
         longitude: lngNum,
+        deliveryDate: formData.deliveryDate,
         timeWindowStart: formData.timeWindowStart || null,
         timeWindowEnd: formData.timeWindowEnd || null,
       };
@@ -300,9 +318,18 @@ export function CreateOrderModal({ isOpen, onClose, onSubmit, initialCoords, ord
           />
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
           <Input
-            label="Time Window Start"
+            label="Delivery Date"
+            name="deliveryDate"
+            type="date"
+            value={formData.deliveryDate}
+            onChange={handleChange}
+            required
+          />
+
+          <Input
+            label="Window Start"
             name="timeWindowStart"
             type="time"
             value={formData.timeWindowStart}
@@ -310,7 +337,7 @@ export function CreateOrderModal({ isOpen, onClose, onSubmit, initialCoords, ord
           />
 
           <Input
-            label="Time Window End"
+            label="Window End"
             name="timeWindowEnd"
             type="time"
             value={formData.timeWindowEnd}

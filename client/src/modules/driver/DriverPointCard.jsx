@@ -1,5 +1,12 @@
 import { CheckCircle2 } from 'lucide-react';
 
+function formatTimeFromIso(value) {
+  if (!value) return null;
+  const parsed = new Date(value);
+  if (isNaN(parsed.getTime())) return null;
+  return parsed.toISOString().slice(11, 16);
+}
+
 export function DriverPointCard({
   point,
   isCurrent = false,
@@ -7,6 +14,9 @@ export function DriverPointCard({
 }) {
   const order = point?.order;
   if (!order) return null;
+
+  const etaTime = formatTimeFromIso(point.estimatedArrival);
+  const hasWindow = Boolean(order.timeWindowStart || order.timeWindowEnd);
 
   return (
     <div
@@ -41,6 +51,17 @@ export function DriverPointCard({
               <span>/</span>
               <span>{order.weightKg} kg</span>
             </div>
+            {(etaTime || hasWindow) && (
+              <div className="flex items-center gap-2 text-[10px] text-zinc-500 mt-1">
+                {etaTime && <span className="font-semibold text-zinc-700">ETA {etaTime}</span>}
+                {etaTime && hasWindow && <span>•</span>}
+                {hasWindow && (
+                  <span>
+                    Window {order.timeWindowStart || '00:00'} - {order.timeWindowEnd || '23:59'}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         </div>
 

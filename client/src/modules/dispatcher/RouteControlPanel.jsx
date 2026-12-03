@@ -1,12 +1,16 @@
 import { useState, useEffect } from 'react';
 import { Button } from '../../components/index.js';
-import { Route, Navigation, Clock, AlertTriangle, CheckCircle, RotateCcw, User, Printer } from 'lucide-react';
+import { Route, Navigation, Clock, AlertTriangle, CheckCircle, RotateCcw, User, Printer, Calendar } from 'lucide-react';
 import { apiClient } from '../../api/client.js';
 import { printWaybill } from '../../utils/printWaybill.js';
 
 export function RouteControlPanel({
   selectedVehicle,
   selectedOrders = [],
+  routeDate = '',
+  departureTime = '09:00',
+  onRouteDateChange,
+  onDepartureTimeChange,
   previewRoute = null,
   isCalculating = false,
   isCreating = false,
@@ -45,11 +49,29 @@ export function RouteControlPanel({
   const isOverweight = capacity > 0 && totalWeight > capacity;
   const isOvervolume = volumeCapacity > 0 && totalVolume > volumeCapacity;
 
+  const selectedOrderDates = [
+    ...new Set(
+      selectedOrders
+        .map((o) => (o.deliveryDate ? String(o.deliveryDate).slice(0, 10) : null))
+        .filter(Boolean)
+    ),
+  ];
+  const hasMixedOrderDates = selectedOrderDates.length > 1;
+  const hasDateMismatch =
+    !hasMixedOrderDates &&
+    Boolean(routeDate) &&
+    selectedOrderDates.length === 1 &&
+    selectedOrderDates[0] !== routeDate;
+
   const canOptimize =
     selectedVehicle &&
     selectedOrders.length > 0 &&
     !isOverweight &&
     !isOvervolume &&
+    !hasMixedOrderDates &&
+    !hasDateMismatch &&
+    Boolean(routeDate) &&
+    Boolean(departureTime) &&
     selectedVehicle.status === 'AVAILABLE';
 
   const effectiveDriverId = selectedDriverId || selectedVehicle?.currentDriverId || selectedVehicle?.currentDriver?.id;
@@ -201,6 +223,63 @@ export function RouteControlPanel({
           </div>
         )}
 
+        <div className="rounded-lg border border-slate-200 bg-slate-50/50 p-3.5 space-y-2.5">
+          <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-slate-500">
+            <span className="flex items-center gap-1.5">
+              <Calendar className="h-3.5 w-3.5 text-slate-400" />
+              <span>Delivery Schedule</span>
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className="space-y-1">
+              <label className="block text-[11px] font-medium text-slate-600">
+                Route Date
+              </label>
+              <input
+                type="date"
+                value={routeDate}
+                onChange={(e) => onRouteDateChange?.(e.target.value)}
+                className="w-full text-xs font-medium border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-[11px] font-medium text-slate-600">
+                Departure Time
+              </label>
+              <input
+                type="time"
+                value={departureTime}
+                onChange={(e) => onDepartureTimeChange?.(e.target.value)}
+                className="w-full text-xs font-medium border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+              />
+            </div>
+          </div>
+
+          {hasMixedOrderDates && (
+            <div className="text-xs text-rose-600 font-medium flex items-start gap-1.5">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+              <span>
+                Selected orders have different delivery dates ({selectedOrderDates.join(', ')}).
+              </span>
+            </div>
+          )}
+
+          {hasDateMismatch && (
+            <div className="text-xs text-amber-700 font-medium flex items-center justify-between gap-2 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1.5">
+              <span>Orders are scheduled for {selectedOrderDates[0]}.</span>
+              <button
+                type="button"
+                onClick={() => onRouteDateChange?.(selectedOrderDates[0])}
+                className="text-indigo-600 hover:text-indigo-800 font-bold underline shrink-0 cursor-pointer"
+              >
+                Use {selectedOrderDates[0]}
+              </button>
+            </div>
+          )}
+        </div>
+
         <div className="rounded-lg border border-slate-200 bg-slate-50/50 p-3.5 space-y-3">
           <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-slate-500">
             <span>Orders Batch ({selectedOrders.length})</span>
@@ -337,15 +416,27 @@ export function RouteControlPanel({
               <div className="text-xs font-semibold text-slate-700">
                 Optimized Waypoints Sequence ({previewRoute.orderedOrders?.length || 0} stops):
               </div>
-              <div className="max-h-40 overflow-y-auto divide-y divide-indigo-100/60 rounded-lg bg-white border border-indigo-100 p-2 text-xs">
+              <div className="max-h-48 overflow-y-auto divide-y divide-indigo-100/60 rounded-lg bg-white border border-indigo-100 p-2 text-xs">
                 {previewRoute.orderedOrders?.map((order, idx) => (
-                  <div key={order.id} className="py-1.5 flex items-center gap-2">
-                    <span className="flex items-center justify-center w-5 h-5 rounded-full bg-indigo-600 text-white text-[10px] font-bold shrink-0">
+                  <div key={order.id} className="py-1.5 flex items-start gap-2">
+                    <span className="flex items-center justify-center w-5 h-5 rounded-full bg-indigo-600 text-white text-[10px] font-bold shrink-0 mt-0.5">
                       {idx + 1}
                     </span>
-                    <div className="truncate">
-                      <p className="font-semibold text-slate-800 truncate">{order.customerName}</p>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="font-semibold text-slate-800 truncate">{order.customerName}</p>
+                        {order.estimatedArrivalTime && (
+                          <span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded shrink-0">
+                            ETA {order.estimatedArrivalTime}
+                          </span>
+                        )}
+                      </div>
                       <p className="text-[11px] text-slate-500 truncate">{order.deliveryAddress}</p>
+                      {(order.timeWindowStart || order.timeWindowEnd) && (
+                        <p className="text-[10px] text-slate-400 mt-0.5">
+                          Window: {order.timeWindowStart || '00:00'} - {order.timeWindowEnd || '23:59'}
+                        </p>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -367,7 +458,7 @@ export function RouteControlPanel({
                   printWaybill({
                     ...previewRoute,
                     id: 'PREVIEW-ROUTE',
-                    routeDate: new Date(),
+                    routeDate: routeDate || new Date(),
                     vehicle: selectedVehicle,
                     driver: drivers.find((d) => d.id === effectiveDriverId),
                     dispatcher: { fullName: 'Logistics Dispatcher' },
@@ -406,6 +497,8 @@ export function RouteControlPanel({
               {activeRoutesList.map((route) => {
                 const isConfirming = confirmResetRouteId === route.id;
                 const isCancelling = cancellingRouteId === route.id;
+                const scheduledDate = route.routeDate ? String(route.routeDate).slice(0, 10) : '';
+                const scheduledTime = route.routeDate ? String(route.routeDate).slice(11, 16) : '';
 
                 return (
                   <div
@@ -425,6 +518,11 @@ export function RouteControlPanel({
                       <div>
                         Driver: <span className="font-semibold text-slate-800">{route.driver?.fullName || 'Unassigned'}</span>
                       </div>
+                      {scheduledDate && (
+                        <div className="text-slate-500">
+                          Schedule: <span className="font-medium text-slate-700">{scheduledDate} {scheduledTime}</span>
+                        </div>
+                      )}
                       <div className="flex items-center justify-between text-slate-500 pt-0.5">
                         <span>{Number(route.totalDistanceKm || 0).toFixed(1)} km &bull; {route.totalDurationMin} min</span>
                         <span>{(route.routePoints || []).length} stops</span>

@@ -28,6 +28,13 @@ function formatDuration(min) {
   return remaining > 0 ? `${hours}h ${remaining}m` : `${hours}h`;
 }
 
+function formatTimeFromIso(value) {
+  if (!value) return null;
+  const parsed = new Date(value);
+  if (isNaN(parsed.getTime())) return null;
+  return parsed.toISOString().slice(11, 16);
+}
+
 function calculateHeading(lat1, lon1, lat2, lon2) {
   const dLon = ((lon2 - lon1) * Math.PI) / 180;
   const y = Math.sin(dLon) * Math.cos((lat2 * Math.PI) / 180);
@@ -483,6 +490,14 @@ export function DriverDashboard() {
     ? `${assignedVehicle.brand} (${assignedVehicle.licensePlate})`
     : null;
 
+  const currentEta = formatTimeFromIso(currentStop?.estimatedArrival);
+  const currentHasWindow = Boolean(
+    currentStop?.order?.timeWindowStart || currentStop?.order?.timeWindowEnd
+  );
+  const currentDeliveryDate = currentStop?.order?.deliveryDate
+    ? String(currentStop.order.deliveryDate).slice(0, 10)
+    : null;
+
   return (
     <div className="h-screen w-screen bg-zinc-50 flex flex-col font-sans text-zinc-900 overflow-hidden">
       <header className="h-16 bg-white border-b border-zinc-200 px-5 flex items-center justify-between shrink-0 z-30 shadow-2xs">
@@ -705,13 +720,28 @@ export function DriverDashboard() {
                   )}
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="text-xs bg-white border border-zinc-200 px-2 py-0.5 rounded-md text-zinc-600 font-medium">
                     Weight: {currentStop.order?.weightKg} kg
                   </span>
                   <span className="text-xs bg-white border border-zinc-200 px-2 py-0.5 rounded-md text-zinc-600 font-medium">
                     Volume: {currentStop.order?.volumeM3} m<sup>3</sup>
                   </span>
+                  {currentDeliveryDate && (
+                    <span className="text-xs bg-white border border-zinc-200 px-2 py-0.5 rounded-md text-zinc-600 font-medium">
+                      Date: {currentDeliveryDate}
+                    </span>
+                  )}
+                  {currentEta && (
+                    <span className="text-xs bg-zinc-900 text-white px-2 py-0.5 rounded-md font-semibold">
+                      ETA: {currentEta}
+                    </span>
+                  )}
+                  {currentHasWindow && (
+                    <span className="text-xs bg-white border border-zinc-200 px-2 py-0.5 rounded-md text-zinc-600 font-medium">
+                      Window: {currentStop.order?.timeWindowStart || '00:00'} - {currentStop.order?.timeWindowEnd || '23:59'}
+                    </span>
+                  )}
                 </div>
 
                 {!showCancelPrompt ? (

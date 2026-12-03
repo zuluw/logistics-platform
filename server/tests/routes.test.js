@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken';
 import app from '../src/app.js';
 import { prisma } from '../src/config/prisma.js';
 import { env } from '../src/config/env.js';
+import { osrmService } from '../src/services/osrm.service.js';
 
 describe('Routes Module API', () => {
   const dispatcherToken = jwt.sign(
@@ -120,6 +121,193 @@ describe('Routes Module API', () => {
     expect(res.status).toBe(400);
     expect(res.body.success).toBe(false);
     expect(res.body.message).toContain('Duplicate order IDs are not allowed');
+  });
+
+  it('POST /api/routes/calculate returns 400 when order deliveryDate does not match routeDate', async () => {
+    const vehicleId = '123e4567-e89b-12d3-a456-426614174010';
+    const orderId = '123e4567-e89b-12d3-a456-426614174020';
+
+    vi.spyOn(prisma.vehicle, 'findUnique').mockResolvedValue({
+      id: vehicleId,
+      brand: 'Ford Transit',
+      licensePlate: '5678-BX-7',
+      capacityKg: 1200,
+      volumeM3: 9.5,
+      status: 'AVAILABLE',
+    });
+
+    vi.spyOn(prisma.order, 'findMany').mockResolvedValue([
+      {
+        id: orderId,
+        customerName: 'Future Delivery Client',
+        customerPhone: '+375291112233',
+        deliveryAddress: 'Minsk, Nemiga St 5',
+        latitude: 53.9031,
+        longitude: 27.5518,
+        weightKg: 100,
+        volumeM3: 1.0,
+        deliveryDate: new Date('2026-12-10T00:00:00.000Z'),
+        status: 'PENDING',
+      },
+    ]);
+
+    const res = await request(app)
+      .post('/api/routes/calculate')
+      .set('Authorization', `Bearer ${dispatcherToken}`)
+      .send({
+        vehicleId,
+        orderIds: [orderId],
+        routeDate: '2026-12-05',
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.success).toBe(false);
+    expect(res.body.message).toContain('does not match route date');
+  });
+
+  it('POST /api/routes/calculate reorders stops by time window and computes estimatedArrivalTime', async () => {
+    const vehicleId = '123e4567-e89b-12d3-a456-426614174010';
+    const lateOrderId = '123e4567-e89b-12d3-a456-426614174021';
+    const earlyOrderId = '123e4567-e89b-12d3-a456-426614174022';
+
+    vi.spyOn(prisma.vehicle, 'findUnique').mockResolvedValue({
+      id: vehicleId,
+      brand: 'Ford Transit',
+      licensePlate: '5678-BX-7',
+      capacityKg: 1200,
+      volumeM3: 9.5,
+      status: 'AVAILABLE',
+    });
+
+    vi.spyOn(prisma.order, 'findMany').mockResolvedValue([
+      {
+        id: lateOrderId,
+        customerName: 'Afternoon Client',
+        customerPhone: '+375291112233',
+        deliveryAddress: 'Minsk, Nemiga St 5',
+        latitude: 53.9031,
+        longitude: 27.5518,
+        weightKg: 100,
+        volumeM3: 1.0,
+        deliveryDate: new Date('2026-12-05T00:00:00.000Z'),
+        timeWindowStart: '11:00',
+        timeWindowEnd: '13:00',
+        status: 'PENDING',
+      },
+      {
+        id: earlyOrderId,
+        customerName: 'Morning Client',
+        customerPhone: '+375292223344',
+        deliveryAddress: 'Minsk, Kozlova St 8',
+        latitude: 53.9075,
+        longitude: 27.5892,
+        weightKg: 120,
+        volumeM3: 1.2,
+        deliveryDate: new Date('2026-12-05T00:00:00.000Z'),
+        timeWindowStart: '09:00',
+        timeWindowEnd: '09:45',
+        status: 'PENDING',
+      },
+    ]);
+
+    vi.spyOn(osrmService, 'optimizeTrip').mockResolvedValueOnce({
+      distanceKm: 8.5,
+      durationMin: 20,
+      geometry: '{"type":"LineString","coordinates":[]}',
+      steps: [],
+      legDurationsSec: [600, 600],
+      waypointsOrder: [0, 1, 2],
+    });
+
+    const fixedRouteSpy = vi.spyOn(osrmService, 'calculateFixedRoute').mockResolvedValueOnce({
+      distanceKm: 9.4,
+      durationMin: 25,
+      geometry: '{"type":"LineString","coordinates":[]}',
+      steps: [],
+      legDurationsSec: [900, 600],
+      waypointsOrder: [0, 1, 2],
+    });
+
+    const res = await request(app)
+      .post('/api/routes/calculate')
+      .set('Authorization', `Bearer ${dispatcherToken}`)
+      .send({
+        vehicleId,
+        orderIds: [lateOrderId, earlyOrderId],
+        routeDate: '2026-12-05',
+        departureTime: '09:00',
+      });
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(fixedRouteSpy).toHaveBeenCalledTimes(1);
+    expect(res.body.data.orderedOrders[0].id).toBe(earlyOrderId);
+    expect(res.body.data.orderedOrders[0].estimatedArrivalTime).toBe('09:15');
+    expect(res.body.data.orderedOrders[1].id).toBe(lateOrderId);
+    expect(res.body.data.orderedOrders[1].estimatedArrivalTime).toBe('11:00');
+  });
+
+  it('POST /api/routes/calculate returns 400 when delivery time window cannot be met', async () => {
+    const vehicleId = '123e4567-e89b-12d3-a456-426614174010';
+    const orderId = '123e4567-e89b-12d3-a456-426614174020';
+
+    vi.spyOn(prisma.vehicle, 'findUnique').mockResolvedValue({
+      id: vehicleId,
+      brand: 'Ford Transit',
+      licensePlate: '5678-BX-7',
+      capacityKg: 1200,
+      volumeM3: 9.5,
+      status: 'AVAILABLE',
+    });
+
+    vi.spyOn(prisma.order, 'findMany').mockResolvedValue([
+      {
+        id: orderId,
+        customerName: 'Early Window Client',
+        customerPhone: '+375291112233',
+        deliveryAddress: 'Minsk, Nemiga St 5',
+        latitude: 53.9031,
+        longitude: 27.5518,
+        weightKg: 100,
+        volumeM3: 1.0,
+        deliveryDate: new Date('2026-12-05T00:00:00.000Z'),
+        timeWindowStart: '09:00',
+        timeWindowEnd: '10:00',
+        status: 'PENDING',
+      },
+    ]);
+
+    vi.spyOn(osrmService, 'optimizeTrip').mockResolvedValueOnce({
+      distanceKm: 5.0,
+      durationMin: 12,
+      geometry: '{"type":"LineString","coordinates":[]}',
+      steps: [],
+      legDurationsSec: [720],
+      waypointsOrder: [0, 1],
+    });
+
+    vi.spyOn(osrmService, 'calculateFixedRoute').mockResolvedValueOnce({
+      distanceKm: 5.0,
+      durationMin: 12,
+      geometry: '{"type":"LineString","coordinates":[]}',
+      steps: [],
+      legDurationsSec: [720],
+      waypointsOrder: [0, 1],
+    });
+
+    const res = await request(app)
+      .post('/api/routes/calculate')
+      .set('Authorization', `Bearer ${dispatcherToken}`)
+      .send({
+        vehicleId,
+        orderIds: [orderId],
+        routeDate: '2026-12-05',
+        departureTime: '15:00',
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.success).toBe(false);
+    expect(res.body.message).toContain('Cannot meet delivery time window');
   });
 
   it('GET /api/routes/my returns 200 and active route for authenticated driver', async () => {

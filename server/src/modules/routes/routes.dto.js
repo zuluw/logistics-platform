@@ -16,9 +16,17 @@ const routeDateSchema = z
   .refine((val) => !isNaN(Date.parse(val)), 'Invalid route date format')
   .optional();
 
+const departureTimeSchema = z
+  .string()
+  .trim()
+  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Departure time must be in HH:MM format')
+  .default('09:00');
+
 export const calculateRouteSchema = z.object({
   vehicleId: z.string().uuid('Invalid vehicle ID format'),
   orderIds: uniqueOrderIdsSchema,
+  routeDate: routeDateSchema,
+  departureTime: departureTimeSchema,
   warehouseCoords: z
     .object({
       latitude: z.number().min(-90).max(90),
@@ -31,6 +39,7 @@ export const createRouteSchema = z.object({
   vehicleId: z.string().uuid('Invalid vehicle ID format'),
   driverId: z.string().uuid('Invalid driver ID format'),
   routeDate: routeDateSchema,
+  departureTime: departureTimeSchema,
   orderIds: uniqueOrderIdsSchema,
   warehouseCoords: z
     .object({

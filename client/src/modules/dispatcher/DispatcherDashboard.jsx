@@ -10,6 +10,14 @@ import { RouteControlPanel } from './RouteControlPanel.jsx';
 import { CreateOrderModal } from './CreateOrderModal.jsx';
 import { Truck, LogOut, RefreshCw, Package, Route as RouteIcon, AlertCircle } from 'lucide-react';
 
+function getTodayDateInput() {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
 export function DispatcherDashboard({ onBackToAdmin } = {}) {
   const { user, logout } = useAuth();
   const { isConnected } = useSocket();
@@ -30,6 +38,8 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
   const [activeTab, setActiveTab] = useState('orders');
   const [selectedOrderIds, setSelectedOrderIds] = useState([]);
   const [selectedVehicleId, setSelectedVehicleId] = useState(null);
+  const [routeDate, setRouteDate] = useState(getTodayDateInput);
+  const [departureTime, setDepartureTime] = useState('09:00');
   const [previewRoute, setPreviewRoute] = useState(null);
   const [isCalculating, setIsCalculating] = useState(false);
   const [isCreatingRoute, setIsCreatingRoute] = useState(false);
@@ -55,15 +65,30 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
   }, [orders, selectedOrderIds]);
 
   const handleToggleOrder = (orderId) => {
-    setSelectedOrderIds((prev) =>
-      prev.includes(orderId) ? prev.filter((id) => id !== orderId) : [...prev, orderId]
-    );
+    setSelectedOrderIds((prev) => {
+      const nextIds = prev.includes(orderId)
+        ? prev.filter((id) => id !== orderId)
+        : [...prev, orderId];
+
+      if (prev.length === 0 && nextIds.length === 1) {
+        const added = orders.find((o) => o.id === orderId);
+        if (added?.deliveryDate) {
+          setRouteDate(String(added.deliveryDate).slice(0, 10));
+        }
+      }
+
+      return nextIds;
+    });
     setPreviewRoute(null);
     setRouteError(null);
   };
 
   const handleSelectAllOrders = (orderIds) => {
     setSelectedOrderIds(orderIds);
+    const firstWithDate = orders.find((o) => orderIds.includes(o.id) && o.deliveryDate);
+    if (firstWithDate?.deliveryDate) {
+      setRouteDate(String(firstWithDate.deliveryDate).slice(0, 10));
+    }
     setPreviewRoute(null);
     setRouteError(null);
   };
@@ -80,6 +105,18 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
     setRouteError(null);
   };
 
+  const handleRouteDateChange = (newDate) => {
+    setRouteDate(newDate);
+    setPreviewRoute(null);
+    setRouteError(null);
+  };
+
+  const handleDepartureTimeChange = (newTime) => {
+    setDepartureTime(newTime);
+    setPreviewRoute(null);
+    setRouteError(null);
+  };
+
   const handleCalculateRoute = async () => {
     if (!selectedVehicleId || selectedOrderIds.length === 0) return;
 
@@ -90,6 +127,8 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
       const result = await calculateRoute({
         vehicleId: selectedVehicleId,
         orderIds: selectedOrderIds,
+        routeDate,
+        departureTime,
       });
       setPreviewRoute(result);
     } catch (err) {
@@ -115,6 +154,8 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
       const created = await createRoute({
         vehicleId: selectedVehicle.id,
         driverId,
+        routeDate,
+        departureTime,
         orderIds: selectedOrderIds,
       });
 
@@ -360,6 +401,10 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
               <RouteControlPanel
                 selectedVehicle={selectedVehicle}
                 selectedOrders={selectedOrders}
+                routeDate={routeDate}
+                departureTime={departureTime}
+                onRouteDateChange={handleRouteDateChange}
+                onDepartureTimeChange={handleDepartureTimeChange}
                 previewRoute={previewRoute}
                 isCalculating={isCalculating}
                 isCreating={isCreatingRoute}
