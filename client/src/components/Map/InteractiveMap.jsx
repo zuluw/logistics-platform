@@ -102,6 +102,11 @@ export function InteractiveMap({
   const previewLayerRef = useRef(null);
   const driversLayerRef = useRef(null);
   const hasFittedRouteRef = useRef(false);
+  const onMapClickRef = useRef(onMapClick);
+
+  useEffect(() => {
+    onMapClickRef.current = onMapClick;
+  }, [onMapClick]);
 
   const activeSteps = useMemo(() => {
     if (Array.isArray(steps) && steps.length > 0) return steps;
@@ -134,7 +139,6 @@ export function InteractiveMap({
     const lat = location[1];
     mapInstanceRef.current.panTo([lat, lng], { animate: true });
   };
-
 
   const polylineCoords = useMemo(() => {
     const route = focusRoute || (activeRoutes && activeRoutes[0]) || (routes && routes[0]) || previewRoute;
@@ -279,7 +283,7 @@ export function InteractiveMap({
     mapInstanceRef.current = map;
 
     map.on('click', (e) => {
-      onMapClick?.({
+      onMapClickRef.current?.({
         lat: Number(e.latlng.lat.toFixed(6)),
         lng: Number(e.latlng.lng.toFixed(6)),
       });
@@ -290,6 +294,14 @@ export function InteractiveMap({
     };
     window.addEventListener('resize', handleResize);
 
+    let resizeObserver = null;
+    if (typeof ResizeObserver !== 'undefined' && mapContainerRef.current) {
+      resizeObserver = new ResizeObserver(() => {
+        map.invalidateSize();
+      });
+      resizeObserver.observe(mapContainerRef.current);
+    }
+
     const invalidateTimer = setTimeout(() => {
       map.invalidateSize();
     }, 200);
@@ -297,10 +309,11 @@ export function InteractiveMap({
     return () => {
       clearTimeout(invalidateTimer);
       window.removeEventListener('resize', handleResize);
+      resizeObserver?.disconnect();
       map.remove();
       mapInstanceRef.current = null;
     };
-  }, [onMapClick]);
+  }, []);
 
   useEffect(() => {
     const markersLayer = markersLayerRef.current;

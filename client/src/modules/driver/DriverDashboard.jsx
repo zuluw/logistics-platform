@@ -499,25 +499,25 @@ export function DriverDashboard() {
     : null;
 
   return (
-    <div className="h-screen w-screen bg-zinc-50 flex flex-col font-sans text-zinc-900 overflow-hidden">
-      <header className="h-16 bg-white border-b border-zinc-200 px-5 flex items-center justify-between shrink-0 z-30 shadow-2xs">
-        <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-lg bg-zinc-900 text-white flex items-center justify-center font-bold text-xs">
+    <div className="h-screen h-dvh w-screen bg-zinc-50 flex flex-col font-sans text-zinc-900 overflow-hidden">
+      <header className="h-14 sm:h-16 bg-white border-b border-zinc-200 px-3 sm:px-5 flex items-center justify-between gap-2 shrink-0 z-30 shadow-2xs">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+          <div className="w-8 h-8 rounded-lg bg-zinc-900 text-white flex items-center justify-center font-bold text-xs shrink-0">
             <Truck className="h-4 w-4" />
           </div>
-          <div>
-            <h1 className="text-sm font-bold text-zinc-900 leading-tight">
+          <div className="min-w-0">
+            <h1 className="text-sm font-bold text-zinc-900 leading-tight truncate">
               {user?.fullName || 'Driver Workspace'}
             </h1>
-            <div className="flex items-center gap-1.5 text-xs text-zinc-500">
-              <span className="font-semibold text-zinc-900">Driver</span>
-              <span>/</span>
+            <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-zinc-500 truncate">
+              <span className="font-semibold text-zinc-900 shrink-0">Driver</span>
+              <span className="shrink-0">/</span>
               {vehicleDisplayText ? (
-                <span className="font-medium text-zinc-600">
+                <span className="font-medium text-zinc-600 truncate">
                   {vehicleDisplayText}
                 </span>
               ) : (
-                <span className="font-medium text-amber-600">
+                <span className="font-medium text-amber-600 truncate">
                   No vehicle assigned
                 </span>
               )}
@@ -525,12 +525,12 @@ export function DriverDashboard() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
           {activeRoute && (
             <button
               type="button"
               onClick={toggleSimulation}
-              className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border transition-all cursor-pointer ${
+              className={`hidden md:flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border transition-all cursor-pointer ${
                 isSimulating
                   ? 'border-indigo-300 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 shadow-2xs'
                   : 'border-zinc-300 bg-white hover:bg-zinc-100 text-zinc-700 shadow-2xs'
@@ -554,7 +554,7 @@ export function DriverDashboard() {
           <button
             type="button"
             onClick={toggleGps}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
+            className={`flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
               isSimulating
                 ? 'border-indigo-200 bg-indigo-50 text-indigo-700'
                 : isGpsActive
@@ -570,7 +570,7 @@ export function DriverDashboard() {
             }
           >
             <span
-              className={`w-1.5 h-1.5 rounded-full ${
+              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                 isSimulating
                   ? 'bg-indigo-600 animate-pulse'
                   : isGpsActive
@@ -578,28 +578,32 @@ export function DriverDashboard() {
                   : 'bg-zinc-400'
               }`}
             />
-            <span>
+            <span className="hidden sm:inline">
               {isSimulating
                 ? `Simulating (${currentGps?.speed || 0} km/h)`
                 : isGpsActive
                 ? `GPS Active (${currentGps?.speed || 0} km/h)`
                 : 'GPS Idle (0 km/h)'}
             </span>
+            <span className="sm:hidden text-[11px] font-mono">
+              {currentGps?.speed || 0} km/h
+            </span>
           </button>
 
           <div
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border ${
+            className={`flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-full text-xs font-medium border ${
               isConnected
                 ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                 : 'bg-rose-50 text-rose-700 border-rose-200'
             }`}
+            title={isConnected ? 'Online' : 'Offline'}
           >
             <span
-              className={`w-1.5 h-1.5 rounded-full ${
+              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                 isConnected ? 'bg-emerald-500' : 'bg-rose-500'
               }`}
             />
-            <span>{isConnected ? 'Online' : 'Offline'}</span>
+            <span className="hidden sm:inline">{isConnected ? 'Online' : 'Offline'}</span>
           </div>
 
           <Button
@@ -608,6 +612,8 @@ export function DriverDashboard() {
             onClick={handleRefresh}
             isLoading={isRefreshing}
             title="Refresh Route Data"
+            aria-label="Refresh Route Data"
+            className="px-2 shrink-0"
           >
             <RefreshCw className="h-4 w-4 text-zinc-500" />
           </Button>
@@ -615,8 +621,9 @@ export function DriverDashboard() {
           <button
             type="button"
             onClick={() => setIsProfileModalOpen(true)}
-            className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-50 text-xs font-medium text-zinc-700 transition-colors cursor-pointer shadow-2xs"
+            className="flex items-center gap-1.5 px-1.5 sm:px-2 py-1.5 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-50 text-xs font-medium text-zinc-700 transition-colors cursor-pointer shadow-2xs shrink-0"
             title="My Profile"
+            aria-label="My Profile"
           >
             <div className="w-5 h-5 rounded-full bg-zinc-900 text-white flex items-center justify-center font-bold text-[10px]">
               {user?.fullName
@@ -631,8 +638,15 @@ export function DriverDashboard() {
             </div>
           </button>
 
-          <Button variant="ghost" size="sm" onClick={logout} title="Sign Out">
-            <LogOut className="h-4 w-4 text-zinc-500" />
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={logout}
+            title="Sign Out"
+            aria-label="Sign Out"
+            className="px-2 shrink-0"
+          >
+            <LogOut className="h-4 w-4 text-zinc-600" />
           </Button>
         </div>
       </header>
@@ -642,7 +656,7 @@ export function DriverDashboard() {
           <button
             type="button"
             onClick={() => setMobileTab('stops')}
-            className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold text-center transition-all flex items-center justify-center gap-1.5 ${
+            className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold text-center transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
               mobileTab === 'stops'
                 ? 'bg-white text-zinc-900 shadow-2xs'
                 : 'text-zinc-600'
@@ -654,7 +668,7 @@ export function DriverDashboard() {
           <button
             type="button"
             onClick={() => setMobileTab('map')}
-            className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold text-center transition-all flex items-center justify-center gap-1.5 ${
+            className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold text-center transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
               mobileTab === 'map'
                 ? 'bg-white text-zinc-900 shadow-2xs'
                 : 'text-zinc-600'
@@ -667,9 +681,9 @@ export function DriverDashboard() {
       )}
 
       {activeRoute && totalStops > 0 ? (
-        <div className="flex-1 flex flex-col lg:flex-row overflow-hidden h-[calc(100vh-65px)]">
+        <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
           <aside
-            className={`w-full lg:w-[420px] bg-white border-r border-zinc-200 p-5 flex flex-col gap-4 overflow-y-auto shrink-0 shadow-2xs ${
+            className={`w-full lg:w-[420px] flex-1 lg:flex-none min-h-0 bg-white border-r border-zinc-200 p-4 sm:p-5 flex flex-col gap-4 overflow-y-auto shrink-0 shadow-2xs ${
               mobileTab === 'map' ? 'hidden lg:flex' : 'flex'
             }`}
           >
@@ -874,7 +888,7 @@ export function DriverDashboard() {
           </aside>
 
           <main
-            className={`flex-1 relative bg-zinc-100 h-full overflow-hidden ${
+            className={`flex-1 min-h-0 relative bg-zinc-100 h-full overflow-hidden ${
               mobileTab === 'stops' ? 'hidden lg:flex' : 'flex'
             }`}
           >
@@ -891,11 +905,11 @@ export function DriverDashboard() {
               className="w-full h-full"
             />
 
-            <div className="absolute top-4 left-14 z-20 flex items-center gap-2">
+            <div className="absolute top-3 left-12 sm:top-4 sm:left-14 z-20 flex flex-wrap items-center gap-2 pointer-events-auto">
               <button
                 type="button"
                 onClick={toggleSimulation}
-                className={`backdrop-blur border text-xs font-semibold py-1.5 px-3 rounded-lg shadow-sm flex items-center gap-1.5 cursor-pointer transition-colors ${
+                className={`backdrop-blur border text-xs font-semibold py-1.5 px-2.5 sm:px-3 rounded-lg shadow-sm flex items-center gap-1.5 cursor-pointer transition-colors ${
                   isSimulating
                     ? 'border-indigo-300 bg-indigo-50/95 text-indigo-700 hover:bg-indigo-100'
                     : 'border-zinc-200 bg-white/95 text-zinc-700 hover:bg-zinc-50'
@@ -905,12 +919,14 @@ export function DriverDashboard() {
                 {isSimulating ? (
                   <>
                     <Square className="h-3 w-3 fill-indigo-600 text-indigo-600" />
-                    <span>Stop Simulation</span>
+                    <span>Stop</span>
+                    <span className="hidden sm:inline">Simulation</span>
                   </>
                 ) : (
                   <>
                     <Play className="h-3 w-3 fill-zinc-700 text-zinc-700" />
-                    <span>Start Simulation</span>
+                    <span>Start</span>
+                    <span className="hidden sm:inline">Simulation</span>
                   </>
                 )}
               </button>
@@ -918,20 +934,20 @@ export function DriverDashboard() {
               <button
                 type="button"
                 onClick={handleRecenter}
-                className="bg-white/95 backdrop-blur border border-zinc-200 hover:bg-zinc-50 text-zinc-700 text-xs font-semibold py-1.5 px-3 rounded-lg shadow-sm flex items-center gap-1.5 cursor-pointer transition-colors"
+                className="bg-white/95 backdrop-blur border border-zinc-200 hover:bg-zinc-50 text-zinc-700 text-xs font-semibold py-1.5 px-2.5 sm:px-3 rounded-lg shadow-sm flex items-center gap-1.5 cursor-pointer transition-colors"
                 title="Recenter Map on Current Stop"
               >
                 <Crosshair className="h-3.5 w-3.5 text-zinc-600" />
-                <span>Recenter Map</span>
+                <span className="hidden sm:inline">Recenter Map</span>
               </button>
             </div>
 
-            <div className="absolute bottom-5 right-5 z-20 bg-white/95 backdrop-blur border border-zinc-200 rounded-xl p-3 shadow-lg flex items-center gap-4 text-center pointer-events-auto">
+            <div className="absolute bottom-3 left-3 right-3 sm:left-auto sm:bottom-5 sm:right-5 z-20 bg-white/95 backdrop-blur border border-zinc-200 rounded-xl p-2.5 sm:p-3 shadow-lg flex items-center justify-around sm:justify-start gap-3 sm:gap-4 text-center pointer-events-auto">
               <div>
                 <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
                   Speed
                 </div>
-                <div className="text-sm font-bold text-zinc-900 font-mono mt-0.5">
+                <div className="text-xs sm:text-sm font-bold text-zinc-900 font-mono mt-0.5">
                   {(isGpsActive || isSimulating) && currentGps?.speed ? `${currentGps.speed} km/h` : '0 km/h'}
                 </div>
               </div>
@@ -942,7 +958,7 @@ export function DriverDashboard() {
                 <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
                   Distance
                 </div>
-                <div className="text-sm font-bold text-zinc-900 font-mono mt-0.5">
+                <div className="text-xs sm:text-sm font-bold text-zinc-900 font-mono mt-0.5">
                   {activeRoute.totalDistanceKm} km
                 </div>
               </div>
@@ -953,7 +969,7 @@ export function DriverDashboard() {
                 <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
                   ETA
                 </div>
-                <div className="text-sm font-bold text-zinc-900 font-mono mt-0.5">
+                <div className="text-xs sm:text-sm font-bold text-zinc-900 font-mono mt-0.5">
                   {formatDuration(activeRoute.totalDurationMin)}
                 </div>
               </div>
@@ -961,7 +977,7 @@ export function DriverDashboard() {
           </main>
         </div>
       ) : (
-        <main className="flex-1 flex items-center justify-center p-6 bg-zinc-50">
+        <main className="flex-1 min-h-0 flex items-center justify-center p-6 bg-zinc-50">
           <div className="max-w-md w-full rounded-2xl border border-zinc-200 bg-white p-8 text-center space-y-4 shadow-xs">
             <div className="w-14 h-14 rounded-2xl bg-zinc-100 text-zinc-400 flex items-center justify-center mx-auto">
               <Truck className="h-7 w-7" />
