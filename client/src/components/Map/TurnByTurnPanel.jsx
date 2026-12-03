@@ -51,11 +51,12 @@ export function TurnByTurnPanel({
       <button
         type="button"
         onClick={() => setIsOpen(true)}
-        className="absolute top-4 right-4 z-[1000] flex items-center gap-2 px-3 py-2 bg-white/95 backdrop-blur-md border border-zinc-200/90 rounded-xl shadow-lg hover:bg-zinc-50 text-xs font-semibold text-zinc-800 transition-all cursor-pointer pointer-events-auto"
+        className="absolute top-3 right-3 sm:top-4 sm:right-4 z-[1000] flex items-center gap-2 px-2.5 sm:px-3 py-1.5 sm:py-2 bg-white/95 backdrop-blur-md border border-zinc-200/90 rounded-xl shadow-lg hover:bg-zinc-50 text-xs font-semibold text-zinc-800 transition-all cursor-pointer pointer-events-auto"
         title="Show driving directions"
       >
         <ListOrdered className="w-4 h-4 text-zinc-700" />
-        <span>Show Steps ({steps.length})</span>
+        <span className="hidden sm:inline">Show Steps ({steps.length})</span>
+        <span className="sm:hidden">Steps ({steps.length})</span>
         {activeStepIndex >= 0 && (
           <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse" />
         )}
@@ -64,7 +65,7 @@ export function TurnByTurnPanel({
   }
 
   return (
-    <div className="absolute top-4 right-4 z-[1000] w-80 max-h-[calc(100vh-140px)] flex flex-col bg-white/95 backdrop-blur-md border border-zinc-200 rounded-xl shadow-xl overflow-hidden pointer-events-auto">
+    <div className="absolute top-3 right-3 sm:top-4 sm:right-4 z-[1000] w-[calc(100vw-1.5rem)] sm:w-80 max-h-[calc(100vh-160px)] flex flex-col bg-white/95 backdrop-blur-md border border-zinc-200 rounded-xl shadow-xl overflow-hidden pointer-events-auto">
       <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-zinc-200/80 bg-zinc-50/80 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <Navigation className="w-4 h-4 text-zinc-700 shrink-0" />
