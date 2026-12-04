@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Modal, Button } from '../../components/index.js';
 import { apiClient } from '../../api/client.js';
-import { ArrowUp, ArrowDown, Trash2, Plus, AlertTriangle } from 'lucide-react';
+import { ArrowUp, ArrowDown, Trash2, Plus, AlertTriangle, GripVertical } from 'lucide-react';
 
 export function EditRouteModal({
   isOpen,
@@ -16,6 +16,8 @@ export function EditRouteModal({
   const [stops, setStops] = useState([]);
   const [drivers, setDrivers] = useState([]);
   const [selectedAddOrderId, setSelectedAddOrderId] = useState('');
+  const [draggedIndex, setDraggedIndex] = useState(null);
+  const [dragOverIndex, setDragOverIndex] = useState(null);
   const [isLoadingDrivers, setIsLoadingDrivers] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState(null);
@@ -27,6 +29,8 @@ export function EditRouteModal({
     setVehicleId(route.vehicleId || route.vehicle?.id || '');
     setDriverId(route.driverId || route.driver?.id || '');
     setSelectedAddOrderId('');
+    setDraggedIndex(null);
+    setDragOverIndex(null);
 
     const sortedStops = [...(route.routePoints || [])]
       .sort((a, b) => a.stopSequence - b.stopSequence)
@@ -100,6 +104,54 @@ export function EditRouteModal({
       return next;
     });
     setError(null);
+  };
+
+  const handleDragStart = (e, index) => {
+    if (stops[index]?.status === 'DELIVERED') {
+      e.preventDefault();
+      return;
+    }
+    setDraggedIndex(index);
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', String(index));
+  };
+
+  const handleDragOver = (e, index) => {
+    if (draggedIndex === null || stops[index]?.status === 'DELIVERED') return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    if (dragOverIndex !== index) {
+      setDragOverIndex(index);
+    }
+  };
+
+  const handleDrop = (e, dropIndex) => {
+    e.preventDefault();
+    if (
+      draggedIndex === null ||
+      draggedIndex === dropIndex ||
+      stops[draggedIndex]?.status === 'DELIVERED' ||
+      stops[dropIndex]?.status === 'DELIVERED'
+    ) {
+      setDraggedIndex(null);
+      setDragOverIndex(null);
+      return;
+    }
+
+    setStops((prev) => {
+      const next = [...prev];
+      const [moved] = next.splice(draggedIndex, 1);
+      next.splice(dropIndex, 0, moved);
+      return next;
+    });
+    setError(null);
+    setDraggedIndex(null);
+    setDragOverIndex(null);
+  };
+
+  const handleDragEnd = () => {
+    setDraggedIndex(null);
+    setDragOverIndex(null);
   };
 
   const handleRemoveStop = (orderId) => {
@@ -209,7 +261,7 @@ export function EditRouteModal({
               <option value="">-- Select Driver --</option>
               {drivers.map((d) => (
                 <option key={d.id} value={d.id}>
-                  {d.fullName} {d.phone ? `(${d.phone})` : ''}
+                  {d.fullName} {d.phone ? `(${d.phone})` : d.email ? `(${d.email})` : ''}
                 </option>
               ))}
             </select>
@@ -235,7 +287,7 @@ export function EditRouteModal({
           <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-slate-700">
             <span>Stops Sequence ({stops.length})</span>
             <span className="text-[11px] font-normal normal-case text-slate-500">
-              Reorder or remove undelivered stops
+              Drag stops to reorder or remove undelivered
             </span>
           </div>
 
@@ -245,10 +297,29 @@ export function EditRouteModal({
               const canMoveUp = idx > 0 && !isDelivered && stops[idx - 1].status !== 'DELIVERED';
               const canMoveDown = idx < stops.length - 1 && !isDelivered && stops[idx + 1].status !== 'DELIVERED';
               const canRemove = !isDelivered && stops.length > 1;
+              const isDragging = draggedIndex === idx;
+              const isDragTarget = dragOverIndex === idx && draggedIndex !== idx && !isDelivered;
 
               return (
-                <div key={stop.id} className="p-2.5 flex items-center justify-between gap-2 text-xs">
-                  <div className="flex items-center gap-2.5 min-w-0">
+                <div
+                  key={stop.id}
+                  draggable={!isDelivered}
+                  onDragStart={(e) => handleDragStart(e, idx)}
+                  onDragOver={(e) => handleDragOver(e, idx)}
+                  onDrop={(e) => handleDrop(e, idx)}
+                  onDragEnd={handleDragEnd}
+                  className={`p-2.5 flex items-center justify-between gap-2 text-xs transition-colors ${
+                    !isDelivered ? 'cursor-grab active:cursor-grabbing' : ''
+                  } ${isDragging ? 'opacity-45 bg-slate-50' : ''} ${
+                    isDragTarget ? 'bg-indigo-50 ring-2 ring-inset ring-indigo-400' : ''
+                  }`}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <GripVertical
+                      className={`h-3.5 w-3.5 shrink-0 ${
+                        isDelivered ? 'text-slate-200' : 'text-slate-400'
+                      }`}
+                    />
                     <span className="w-5 h-5 rounded-full bg-indigo-600 text-white text-[10px] font-bold flex items-center justify-center shrink-0">
                       {idx + 1}
                     </span>

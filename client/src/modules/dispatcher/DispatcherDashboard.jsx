@@ -170,6 +170,7 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
 
   const handleReorderPreviewStop = async (fromIndex, toIndex) => {
     if (!previewRoute?.orderedOrders?.length || !selectedVehicleId) return;
+    if (fromIndex === toIndex) return;
     if (toIndex < 0 || toIndex >= previewRoute.orderedOrders.length) return;
 
     const reordered = [...previewRoute.orderedOrders];
@@ -244,15 +245,265 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
     }
   };
 
+  const handleMoveFleetOrder = async ({ fromVehicleId, orderId, toVehicleId, toIndex = null }) => {
+    if (!fleetPreview?.plans) return;
+
+    const plans = fleetPreview.plans;
+    const unassigned = fleetPreview.unassignedOrders || [];
+
+    const movedOrder =
+      fromVehicleId === null
+        ? unassigned.find((o) => o.id === orderId)
+        : plans.find((p) => p.vehicle?.id === fromVehicleId)?.orderedOrders?.find((o) => o.id === orderId);
+
+    if (!movedOrder) return;
+
+    const effectiveRouteDate = fleetPreview.routeDate || routeDate;
+    const effectiveDeparture = fleetPreview.departureTime || departureTime;
+
+    if (fromVehicleId === toVehicleId) {
+      if (fromVehicleId === null) return;
+      const targetPlan = plans.find((p) => p.vehicle?.id === toVehicleId);
+      if (!targetPlan) return;
+
+      const fromIdx = targetPlan.orderedOrders.findIndex((o) => o.id === orderId);
+      if (fromIdx === -1 || toIndex === null || fromIdx === toIndex) return;
+
+      const reordered = [...targetPlan.orderedOrders];
+      const [item] = reordered.splice(fromIdx, 1);
+      reordered.splice(toIndex, 0, item);
+
+      setIsCalculating(true);
+      setRouteError(null);
+
+      try {
+        const calc = await calculateRoute({
+          vehicleId: toVehicleId,
+          orderIds: reordered.map((o) => o.id),
+          routeDate: effectiveRouteDate,
+          departureTime: effectiveDeparture,
+          preserveOrder: true,
+        });
+
+        const nextPlans = plans.map((p) =>
+          p.vehicle?.id === toVehicleId
+            ? {
+                ...p,
+                distanceKm: calc.distanceKm,
+                durationMin: calc.durationMin,
+                geometry: calc.geometry,
+                steps: calc.steps || [],
+                orderedOrders: calc.orderedOrders,
+                preserveOrder: true,
+              }
+            : p
+        );
+
+        setFleetPreview({
+          ...fleetPreview,
+          plans: nextPlans,
+        });
+      } catch (err) {
+        setRouteError(err.message || 'Failed to reorder stop in fleet plan');
+      } finally {
+        setIsCalculating(false);
+      }
+      return;
+    }
+
+    if (toVehicleId === null) {
+      if (fromVehicleId === null) return;
+      const sourcePlan = plans.find((p) => p.vehicle?.id === fromVehicleId);
+      if (!sourcePlan) return;
+
+      const remainingSource = sourcePlan.orderedOrders.filter((o) => o.id !== orderId);
+
+      setIsCalculating(true);
+      setRouteError(null);
+
+      try {
+        let updatedSourcePlan;
+        if (remainingSource.length > 0) {
+          const calc = await calculateRoute({
+            vehicleId: fromVehicleId,
+            orderIds: remainingSource.map((o) => o.id),
+            routeDate: effectiveRouteDate,
+            departureTime: effectiveDeparture,
+            preserveOrder: true,
+          });
+          updatedSourcePlan = {
+            ...sourcePlan,
+            distanceKm: calc.distanceKm,
+            durationMin: calc.durationMin,
+            geometry: calc.geometry,
+            steps: calc.steps || [],
+            orderedOrders: calc.orderedOrders,
+            preserveOrder: true,
+          };
+        } else {
+          updatedSourcePlan = {
+            ...sourcePlan,
+            distanceKm: 0,
+            durationMin: 0,
+            geometry: null,
+            steps: [],
+            orderedOrders: [],
+            preserveOrder: true,
+          };
+        }
+
+        const nextPlans = plans.map((p) =>
+          p.vehicle?.id === fromVehicleId ? updatedSourcePlan : p
+        );
+        const nextUnassigned = [...unassigned, movedOrder];
+
+        setFleetPreview({
+          ...fleetPreview,
+          plans: nextPlans,
+          unassignedOrders: nextUnassigned,
+        });
+        setSelectedOrderIds(
+          nextPlans.flatMap((p) => (p.orderedOrders || []).map((o) => o.id))
+        );
+      } catch (err) {
+        setRouteError(err.message || 'Failed to unassign order from vehicle');
+      } finally {
+        setIsCalculating(false);
+      }
+      return;
+    }
+
+    const targetPlan = plans.find((p) => p.vehicle?.id === toVehicleId);
+    if (!targetPlan) return;
+
+    const currentWeight = targetPlan.orderedOrders.reduce(
+      (sum, o) => sum + (Number(o.weightKg) || 0),
+      0
+    );
+    const currentVolume = targetPlan.orderedOrders.reduce(
+      (sum, o) => sum + (Number(o.volumeM3) || 0),
+      0
+    );
+    const addedWeight = Number(movedOrder.weightKg) || 0;
+    const addedVolume = Number(movedOrder.volumeM3) || 0;
+
+    if (currentWeight + addedWeight > targetPlan.vehicle.capacityKg) {
+      setRouteError(
+        `Cannot reassign ${movedOrder.customerName}: exceeds ${targetPlan.vehicle.brand} (${targetPlan.vehicle.licensePlate}) weight limit (${targetPlan.vehicle.capacityKg} kg)`
+      );
+      return;
+    }
+
+    if (currentVolume + addedVolume > targetPlan.vehicle.volumeM3) {
+      setRouteError(
+        `Cannot reassign ${movedOrder.customerName}: exceeds ${targetPlan.vehicle.brand} (${targetPlan.vehicle.licensePlate}) volume limit (${targetPlan.vehicle.volumeM3} m3)`
+      );
+      return;
+    }
+
+    const nextTargetOrders = [...targetPlan.orderedOrders];
+    if (toIndex !== null && toIndex >= 0 && toIndex <= nextTargetOrders.length) {
+      nextTargetOrders.splice(toIndex, 0, movedOrder);
+    } else {
+      nextTargetOrders.push(movedOrder);
+    }
+
+    setIsCalculating(true);
+    setRouteError(null);
+
+    try {
+      const targetCalc = await calculateRoute({
+        vehicleId: toVehicleId,
+        orderIds: nextTargetOrders.map((o) => o.id),
+        routeDate: effectiveRouteDate,
+        departureTime: effectiveDeparture,
+        preserveOrder: true,
+      });
+
+      const updatedTargetPlan = {
+        ...targetPlan,
+        distanceKm: targetCalc.distanceKm,
+        durationMin: targetCalc.durationMin,
+        geometry: targetCalc.geometry,
+        steps: targetCalc.steps || [],
+        orderedOrders: targetCalc.orderedOrders,
+        preserveOrder: true,
+      };
+
+      let updatedSourcePlan = null;
+      if (fromVehicleId !== null) {
+        const sourcePlan = plans.find((p) => p.vehicle?.id === fromVehicleId);
+        if (sourcePlan) {
+          const remainingSource = sourcePlan.orderedOrders.filter((o) => o.id !== orderId);
+          if (remainingSource.length > 0) {
+            const sourceCalc = await calculateRoute({
+              vehicleId: fromVehicleId,
+              orderIds: remainingSource.map((o) => o.id),
+              routeDate: effectiveRouteDate,
+              departureTime: effectiveDeparture,
+              preserveOrder: true,
+            });
+            updatedSourcePlan = {
+              ...sourcePlan,
+              distanceKm: sourceCalc.distanceKm,
+              durationMin: sourceCalc.durationMin,
+              geometry: sourceCalc.geometry,
+              steps: sourceCalc.steps || [],
+              orderedOrders: sourceCalc.orderedOrders,
+              preserveOrder: true,
+            };
+          } else {
+            updatedSourcePlan = {
+              ...sourcePlan,
+              distanceKm: 0,
+              durationMin: 0,
+              geometry: null,
+              steps: [],
+              orderedOrders: [],
+              preserveOrder: true,
+            };
+          }
+        }
+      }
+
+      const nextPlans = plans.map((p) => {
+        if (p.vehicle?.id === toVehicleId) return updatedTargetPlan;
+        if (updatedSourcePlan && p.vehicle?.id === fromVehicleId) return updatedSourcePlan;
+        return p;
+      });
+
+      const nextUnassigned =
+        fromVehicleId === null
+          ? unassigned.filter((o) => o.id !== orderId)
+          : unassigned;
+
+      setFleetPreview({
+        ...fleetPreview,
+        plans: nextPlans,
+        unassignedOrders: nextUnassigned,
+      });
+      setSelectedOrderIds(
+        nextPlans.flatMap((p) => (p.orderedOrders || []).map((o) => o.id))
+      );
+    } catch (err) {
+      setRouteError(err.message || 'Failed to reassign order across vehicles');
+    } finally {
+      setIsCalculating(false);
+    }
+  };
+
   const handleConfirmFleetPlan = async () => {
-    if (!fleetPreview?.plans?.length) return;
+    const activePlans = (fleetPreview?.plans || []).filter(
+      (p) => (p.orderedOrders || []).length > 0
+    );
+    if (activePlans.length === 0) return;
 
     setIsCreatingRoute(true);
     setRouteError(null);
 
     try {
       let lastRoute = null;
-      for (const plan of fleetPreview.plans) {
+      for (const plan of activePlans) {
         const driverId = plan.driver?.id || plan.vehicle?.currentDriverId;
         if (!driverId) continue;
 
@@ -261,6 +512,7 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
           driverId,
           routeDate: fleetPreview.routeDate || routeDate,
           departureTime: fleetPreview.departureTime || departureTime,
+          preserveOrder: Boolean(plan.preserveOrder),
           orderIds: plan.orderedOrders.map((o) => o.id),
         });
       }
@@ -653,6 +905,7 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
                 onCalculateRoute={handleCalculateRoute}
                 onAutoAllocate={handleAutoAllocate}
                 onAutoDistribute={handleAutoDistribute}
+                onMoveFleetOrder={handleMoveFleetOrder}
                 onConfirmFleetPlan={handleConfirmFleetPlan}
                 onClearFleetPreview={() => {
                   setFleetPreview(null);
