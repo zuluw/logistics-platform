@@ -14,6 +14,7 @@ function getTodayDateInput() {
 const EMPTY_FORM = {
   customerName: '',
   customerPhone: '',
+  customerEmail: '',
   deliveryAddress: '',
   weightKg: '',
   volumeM3: '',
@@ -41,6 +42,7 @@ export function CreateOrderModal({ isOpen, onClose, onSubmit, initialCoords, ord
       setFormData({
         customerName: orderToEdit.customerName || '',
         customerPhone: orderToEdit.customerPhone || '',
+        customerEmail: orderToEdit.customerEmail || '',
         deliveryAddress: orderToEdit.deliveryAddress || '',
         weightKg: orderToEdit.weightKg !== undefined ? String(orderToEdit.weightKg) : '',
         volumeM3: orderToEdit.volumeM3 !== undefined ? String(orderToEdit.volumeM3) : '',
@@ -116,6 +118,7 @@ export function CreateOrderModal({ isOpen, onClose, onSubmit, initialCoords, ord
 
     try {
       const addressTrimmed = formData.deliveryAddress.trim();
+      const emailTrimmed = formData.customerEmail.trim();
       const hasLat = formData.latitude.trim() !== '';
       const hasLng = formData.longitude.trim() !== '';
 
@@ -150,9 +153,14 @@ export function CreateOrderModal({ isOpen, onClose, onSubmit, initialCoords, ord
         throw new Error('Please select a valid delivery date');
       }
 
+      if (emailTrimmed && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailTrimmed)) {
+        throw new Error('Please enter a valid customer email address');
+      }
+
       const payload = {
         customerName: formData.customerName.trim(),
         customerPhone: formData.customerPhone.trim(),
+        customerEmail: emailTrimmed || null,
         deliveryAddress: addressTrimmed || null,
         weightKg: Number(formData.weightKg),
         volumeM3: Number(formData.volumeM3),
@@ -246,6 +254,15 @@ export function CreateOrderModal({ isOpen, onClose, onSubmit, initialCoords, ord
             required
           />
         </div>
+
+        <Input
+          label="Customer Email (Optional, for delivery receipt)"
+          name="customerEmail"
+          type="email"
+          placeholder="orders@technosphera.by"
+          value={formData.customerEmail}
+          onChange={handleChange}
+        />
 
         <div className="space-y-1.5">
           <div className="flex items-end gap-2">

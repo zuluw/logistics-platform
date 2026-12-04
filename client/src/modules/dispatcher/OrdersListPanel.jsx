@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react';
 import { Button, Input } from '../../components/index.js';
-import { Plus, Search, Package, CheckSquare, Square, Download, Edit2, Trash2, Calendar, Clock } from 'lucide-react';
+import { Plus, Search, Package, CheckSquare, Square, Download, Edit2, Trash2, Calendar, Clock, Mail } from 'lucide-react';
 import { exportOrdersToCsv } from '../../utils/exportCsv.js';
 
 function getStatusBadge(status) {
@@ -58,7 +58,8 @@ export function OrdersListPanel({
         !term ||
         order.customerName?.toLowerCase().includes(term) ||
         order.deliveryAddress?.toLowerCase().includes(term) ||
-        order.customerPhone?.toLowerCase().includes(term);
+        order.customerPhone?.toLowerCase().includes(term) ||
+        order.customerEmail?.toLowerCase().includes(term);
 
       return matchesStatus && matchesDate && matchesSearch;
     });
@@ -113,7 +114,7 @@ export function OrdersListPanel({
             <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
             <Input
               type="text"
-              placeholder="Search by customer or address..."
+              placeholder="Search by customer, email or address..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="pl-8 py-1.5 text-xs"
@@ -274,6 +275,13 @@ export function OrdersListPanel({
                     </strong>
                   </span>
                 </div>
+
+                {order.customerEmail && (
+                  <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-slate-500 min-w-0">
+                    <Mail className="h-3 w-3 text-slate-400 shrink-0" />
+                    <span className="truncate">{order.customerEmail}</span>
+                  </div>
+                )}
 
                 <div className="mt-2 pt-2 border-t border-slate-100/80 flex items-center justify-between text-[11px] text-slate-500">
                   <div className="flex items-center gap-3">

@@ -13,6 +13,7 @@ export function LogisticsProvider({ children }) {
   const [vehicles, setVehicles] = useState([]);
   const [routes, setRoutes] = useState([]);
   const [activeRoute, setActiveRoute] = useState(null);
+  const [lastDeliveryNotification, setLastDeliveryNotification] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(null);
 
@@ -88,6 +89,7 @@ export function LogisticsProvider({ children }) {
       setVehicles([]);
       setRoutes([]);
       setActiveRoute(null);
+      setLastDeliveryNotification(null);
     }
   }, [isAuthenticated, refreshAll]);
 
@@ -137,7 +139,15 @@ export function LogisticsProvider({ children }) {
       fetchVehicles();
     };
 
-    const handleOrderStatusChanged = ({ routeId, pointId, status, actualArrival, isCompleted, routeStatus }) => {
+    const handleOrderStatusChanged = ({
+      routeId,
+      pointId,
+      status,
+      actualArrival,
+      isCompleted,
+      routeStatus,
+      deliveryNotification,
+    }) => {
       setRoutes((prev) =>
         prev.map((r) => {
           if (r.id !== routeId) return r;
@@ -174,6 +184,10 @@ export function LogisticsProvider({ children }) {
         };
       });
 
+      if (deliveryNotification?.recipient) {
+        setLastDeliveryNotification(deliveryNotification);
+      }
+
       fetchOrders();
       if (isCompleted) {
         fetchVehicles();
@@ -194,6 +208,10 @@ export function LogisticsProvider({ children }) {
       socket.off('order:status_changed', handleOrderStatusChanged);
     };
   }, [socket, isDispatcher, isDriver, fetchOrders, fetchVehicles, fetchRoutes, fetchMyActiveRoute]);
+
+  const dismissDeliveryNotification = useCallback(() => {
+    setLastDeliveryNotification(null);
+  }, []);
 
   const createOrder = useCallback(async (orderData) => {
     const newOrder = await apiClient.post('/orders', orderData);
@@ -273,6 +291,8 @@ export function LogisticsProvider({ children }) {
       vehicles,
       routes,
       activeRoute,
+      lastDeliveryNotification,
+      dismissDeliveryNotification,
       isLoading,
       error,
       refreshAll,
@@ -298,6 +318,8 @@ export function LogisticsProvider({ children }) {
       vehicles,
       routes,
       activeRoute,
+      lastDeliveryNotification,
+      dismissDeliveryNotification,
       isLoading,
       error,
       refreshAll,

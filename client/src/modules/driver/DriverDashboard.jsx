@@ -18,6 +18,9 @@ import {
   RotateCcw,
   Play,
   Square,
+  Mail,
+  ExternalLink,
+  X,
 } from 'lucide-react';
 
 function formatDuration(min) {
@@ -55,6 +58,7 @@ export function DriverDashboard() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [showCancelPrompt, setShowCancelPrompt] = useState(false);
+  const [deliveryMailNotice, setDeliveryMailNotice] = useState(null);
 
   const [isGpsActive, setIsGpsActive] = useState(false);
   const [isSimulating, setIsSimulating] = useState(false);
@@ -444,7 +448,10 @@ export function DriverDashboard() {
     if (!activeRoute) return;
     setIsUpdating(true);
     try {
-      await updatePointStatus(activeRoute.id, pointId, newStatus);
+      const updated = await updatePointStatus(activeRoute.id, pointId, newStatus);
+      if (updated?.deliveryNotification?.recipient) {
+        setDeliveryMailNotice(updated.deliveryNotification);
+      }
     } finally {
       setIsUpdating(false);
     }
@@ -698,6 +705,46 @@ export function DriverDashboard() {
                 />
               </div>
             </div>
+
+            {deliveryMailNotice && (
+              <div
+                className={`rounded-xl border p-3 text-xs flex items-start justify-between gap-2 ${
+                  deliveryMailNotice.sent
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    : 'bg-amber-50 border-amber-200 text-amber-900'
+                }`}
+              >
+                <div className="flex items-start gap-2 min-w-0">
+                  <Mail className="h-4 w-4 shrink-0 mt-0.5" />
+                  <div className="space-y-1 min-w-0">
+                    <p className="font-medium leading-snug break-words">
+                      {deliveryMailNotice.sent
+                        ? `Delivery receipt sent to ${deliveryMailNotice.recipient}`
+                        : `Could not send email receipt to ${deliveryMailNotice.recipient}`}
+                    </p>
+                    {deliveryMailNotice.previewUrl && (
+                      <a
+                        href={deliveryMailNotice.previewUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 font-bold underline"
+                      >
+                        <span>View Email Receipt</span>
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDeliveryMailNotice(null)}
+                  className="p-0.5 rounded hover:bg-black/5 cursor-pointer shrink-0"
+                  aria-label="Dismiss email notice"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
 
             {currentStop ? (
               <div className="bg-zinc-50 border border-zinc-200 rounded-xl p-4 flex flex-col gap-3 shadow-xs">

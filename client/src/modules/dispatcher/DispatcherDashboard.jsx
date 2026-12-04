@@ -8,7 +8,19 @@ import { OrdersListPanel } from './OrdersListPanel.jsx';
 import { VehiclesListPanel } from './VehiclesListPanel.jsx';
 import { RouteControlPanel } from './RouteControlPanel.jsx';
 import { CreateOrderModal } from './CreateOrderModal.jsx';
-import { Truck, LogOut, RefreshCw, Package, Route as RouteIcon, AlertCircle, List, Map as MapIcon } from 'lucide-react';
+import {
+  Truck,
+  LogOut,
+  RefreshCw,
+  Package,
+  Route as RouteIcon,
+  AlertCircle,
+  List,
+  Map as MapIcon,
+  Mail,
+  ExternalLink,
+  X,
+} from 'lucide-react';
 
 function getTodayDateInput() {
   const now = new Date();
@@ -25,6 +37,8 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
     orders,
     vehicles,
     routes,
+    lastDeliveryNotification,
+    dismissDeliveryNotification,
     isLoading,
     refreshAll,
     createOrder,
@@ -420,6 +434,44 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
           </Button>
         </div>
       </header>
+
+      {lastDeliveryNotification && (
+        <div
+          className={`px-3 sm:px-6 py-2 border-b text-xs flex items-center justify-between gap-3 shrink-0 z-20 ${
+            lastDeliveryNotification.sent
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              : 'bg-amber-50 border-amber-200 text-amber-900'
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <Mail className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate font-medium">
+              {lastDeliveryNotification.sent
+                ? `Delivery receipt sent to ${lastDeliveryNotification.recipient} (${lastDeliveryNotification.customerName})`
+                : `Failed to send delivery email to ${lastDeliveryNotification.recipient}`}
+            </span>
+            {lastDeliveryNotification.previewUrl && (
+              <a
+                href={lastDeliveryNotification.previewUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-bold underline shrink-0"
+              >
+                <span>View Receipt</span>
+                <ExternalLink className="h-3 w-3" />
+              </a>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={dismissDeliveryNotification}
+            className="p-1 rounded hover:bg-black/5 cursor-pointer shrink-0"
+            aria-label="Dismiss notification"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
 
       <div className="lg:hidden bg-slate-100 border-b border-slate-200 p-2 flex gap-2 shrink-0">
         <button

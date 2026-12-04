@@ -28,6 +28,7 @@ export class OrdersService {
       where.OR = [
         { customerName: { contains: search, mode: 'insensitive' } },
         { deliveryAddress: { contains: search, mode: 'insensitive' } },
+        { customerEmail: { contains: search, mode: 'insensitive' } },
       ];
     }
 
@@ -88,10 +89,14 @@ export class OrdersService {
       ? normalizeDateOnly(data.deliveryDate)
       : normalizeDateOnly(new Date().toISOString());
 
+    const customerEmail =
+      data.customerEmail && data.customerEmail.trim() ? data.customerEmail.trim() : null;
+
     return prisma.order.create({
       data: {
         customerName: data.customerName,
         customerPhone: data.customerPhone,
+        customerEmail,
         deliveryAddress,
         latitude,
         longitude,
@@ -113,6 +118,13 @@ export class OrdersService {
     }
 
     const payload = { ...data };
+
+    if (payload.customerEmail !== undefined) {
+      payload.customerEmail =
+        payload.customerEmail && payload.customerEmail.trim()
+          ? payload.customerEmail.trim()
+          : null;
+    }
 
     if (payload.deliveryDate !== undefined) {
       payload.deliveryDate = payload.deliveryDate ? normalizeDateOnly(payload.deliveryDate) : null;

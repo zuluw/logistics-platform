@@ -22,6 +22,16 @@ const customerNameSchema = z
   .max(150, 'Customer name must not exceed 150 characters')
   .refine((val) => /\p{L}/u.test(val), 'Customer name must contain at least one letter');
 
+const optionalEmailSchema = z
+  .string()
+  .trim()
+  .refine(
+    (val) => val === '' || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val),
+    'Invalid customer email address'
+  )
+  .optional()
+  .nullable();
+
 const deliveryDateSchema = z
   .string()
   .trim()
@@ -41,6 +51,7 @@ export const createOrderSchema = z
   .object({
     customerName: customerNameSchema,
     customerPhone: phoneSchema,
+    customerEmail: optionalEmailSchema,
     deliveryAddress: z
       .string()
       .trim()
@@ -108,6 +119,7 @@ export const updateOrderSchema = z
   .object({
     customerName: customerNameSchema.optional(),
     customerPhone: phoneSchema.optional(),
+    customerEmail: optionalEmailSchema,
     deliveryAddress: z
       .string()
       .trim()

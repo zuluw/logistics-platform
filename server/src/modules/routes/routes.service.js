@@ -671,12 +671,13 @@ export class RoutesService {
     }
 
     let routeCompleted = false;
+    const deliveryTimestamp = status === 'DELIVERED' ? new Date() : null;
 
     await prisma.$transaction(async (tx) => {
       await tx.routePoint.update({
         where: { id: pointId },
         data: {
-          actualArrival: status === 'DELIVERED' ? new Date() : null,
+          actualArrival: deliveryTimestamp,
         },
       });
 
@@ -712,7 +713,36 @@ export class RoutesService {
       }
     });
 
-    const actualArrival = status === 'DELIVERED' ? new Date().toISOString() : null;
+    let deliveryNotification = null;
+
+    if (status === 'DELIVERED' && point.order.customerEmail) {
+      try {
+        const mailResult = await mailService.sendDeliveryConfirmationEmail(
+          point.order.customerEmail,
+          {
+            customerName: point.order.customerName,
+            deliveryAddress: point.order.deliveryAddress,
+            actualArrival: deliveryTimestamp,
+            courierName: route.driver?.fullName || 'Courier Driver',
+          },
+        );
+        deliveryNotification = {
+          sent: true,
+          recipient: point.order.customerEmail,
+          customerName: point.order.customerName,
+          previewUrl: mailResult?.previewUrl || null,
+        };
+      } catch {
+        deliveryNotification = {
+          sent: false,
+          recipient: point.order.customerEmail,
+          customerName: point.order.customerName,
+          previewUrl: null,
+        };
+      }
+    }
+
+    const actualArrival = deliveryTimestamp ? deliveryTimestamp.toISOString() : null;
     const isCompleted = routeCompleted;
 
     socketService.emitToDispatchers('order:status_changed', {
@@ -722,29 +752,18 @@ export class RoutesService {
       actualArrival,
       isCompleted,
       routeStatus: routeCompleted ? 'COMPLETED' : route.status,
+      deliveryNotification,
     });
-
-    if (status === 'DELIVERED') {
-      const recipientEmail = point.order.customerPhone
-        ? `${point.order.customerName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'customer'}@delivery.client`
-        : 'customer@delivery.client';
-
-      mailService
-        .sendDeliveryConfirmationEmail(recipientEmail, {
-          customerName: point.order.customerName,
-          deliveryAddress: point.order.deliveryAddress,
-          actualArrival: new Date(),
-          courierName: route.driver?.fullName || 'Courier Driver',
-        })
-        .catch(() => {});
-    }
 
     const updated = await prisma.route.findUnique({
       where: { id: routeId },
       include: ROUTE_INCLUDE,
     });
 
-    return attachSteps(updated);
+    return {
+      ...attachSteps(updated),
+      deliveryNotification,
+    };
   }
 
   async reassignRouteVehicle(routeId, newVehicleId) {
