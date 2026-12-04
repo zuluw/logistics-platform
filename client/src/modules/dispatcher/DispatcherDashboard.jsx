@@ -8,6 +8,7 @@ import { OrdersListPanel } from './OrdersListPanel.jsx';
 import { VehiclesListPanel } from './VehiclesListPanel.jsx';
 import { RouteControlPanel } from './RouteControlPanel.jsx';
 import { CreateOrderModal } from './CreateOrderModal.jsx';
+import { EditRouteModal } from './EditRouteModal.jsx';
 import {
   Truck,
   LogOut,
@@ -48,6 +49,7 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
     autoAllocateRoute,
     autoDistributeFleet,
     createRoute,
+    updateRoute,
     cancelRoute,
   } = useLogistics();
 
@@ -69,6 +71,7 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
 
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [editingOrder, setEditingOrder] = useState(null);
+  const [editingRoute, setEditingRoute] = useState(null);
   const [deletingOrder, setDeletingOrder] = useState(null);
   const [isDeletingOrder, setIsDeletingOrder] = useState(false);
   const [deleteOrderError, setDeleteOrderError] = useState(null);
@@ -165,6 +168,38 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
     }
   };
 
+  const handleReorderPreviewStop = async (fromIndex, toIndex) => {
+    if (!previewRoute?.orderedOrders?.length || !selectedVehicleId) return;
+    if (toIndex < 0 || toIndex >= previewRoute.orderedOrders.length) return;
+
+    const reordered = [...previewRoute.orderedOrders];
+    const [moved] = reordered.splice(fromIndex, 1);
+    reordered.splice(toIndex, 0, moved);
+    const reorderedIds = reordered.map((o) => o.id);
+
+    setIsCalculating(true);
+    setRouteError(null);
+
+    try {
+      const result = await calculateRoute({
+        vehicleId: selectedVehicleId,
+        orderIds: reorderedIds,
+        routeDate,
+        departureTime,
+        preserveOrder: true,
+      });
+      setSelectedOrderIds(reorderedIds);
+      setPreviewRoute({
+        ...result,
+        skippedOrders: previewRoute.skippedOrders,
+      });
+    } catch (err) {
+      setRouteError(err.message || 'Failed to recalculate route with manual order');
+    } finally {
+      setIsCalculating(false);
+    }
+  };
+
   const handleAutoAllocate = async () => {
     if (!selectedVehicleId) return;
 
@@ -253,6 +288,10 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
       return;
     }
 
+    const orderedIds = previewRoute.orderedOrders?.length
+      ? previewRoute.orderedOrders.map((o) => o.id)
+      : selectedOrderIds;
+
     setIsCreatingRoute(true);
     setRouteError(null);
 
@@ -262,7 +301,8 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
         driverId,
         routeDate,
         departureTime,
-        orderIds: selectedOrderIds,
+        preserveOrder: Boolean(previewRoute.preserveOrder),
+        orderIds: orderedIds,
       });
 
       setLastCreatedRoute(created);
@@ -275,6 +315,10 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
     } finally {
       setIsCreatingRoute(false);
     }
+  };
+
+  const handleUpdateRoute = async (routeId, payload) => {
+    await updateRoute(routeId, payload);
   };
 
   const handleCancelRoute = async (routeId) => {
@@ -615,7 +659,9 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
                   setSelectedOrderIds([]);
                   setRouteError(null);
                 }}
+                onReorderPreviewStop={handleReorderPreviewStop}
                 onCreateRoute={handleCreateRoute}
+                onEditRoute={(route) => setEditingRoute(route)}
                 onCancelRoute={handleCancelRoute}
                 onClearPreview={() => {
                   setPreviewRoute(null);
@@ -690,6 +736,15 @@ export function DispatcherDashboard({ onBackToAdmin } = {}) {
         onSubmit={handleOrderModalSubmit}
         initialCoords={mapClickedCoords}
         orderToEdit={editingOrder}
+      />
+
+      <EditRouteModal
+        isOpen={Boolean(editingRoute)}
+        onClose={() => setEditingRoute(null)}
+        route={editingRoute}
+        vehicles={vehicles}
+        orders={orders}
+        onSubmit={handleUpdateRoute}
       />
 
       <Modal

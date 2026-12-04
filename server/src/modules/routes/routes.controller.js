@@ -38,6 +38,15 @@ export class RoutesController {
     }
   }
 
+  async updateRoute(req, res, next) {
+    try {
+      const route = await routesService.updateRoute(req.params.id, req.body);
+      return ApiResponse.ok(res, route, 'Route updated successfully');
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async getRoutes(req, res, next) {
     try {
       const routes = await routesService.getRoutes(req.query);
