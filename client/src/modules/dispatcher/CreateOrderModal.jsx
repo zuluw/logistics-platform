@@ -28,6 +28,7 @@ const EMPTY_FORM = {
 
 export function CreateOrderModal({ isOpen, onClose, onSubmit, initialCoords, orderToEdit = null }) {
   const [formData, setFormData] = useState(EMPTY_FORM);
+  const [coordsDirty, setCoordsDirty] = useState(false);
   const [error, setError] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isGeocoding, setIsGeocoding] = useState(false);
@@ -37,6 +38,7 @@ export function CreateOrderModal({ isOpen, onClose, onSubmit, initialCoords, ord
   useEffect(() => {
     if (!isOpen) return;
     setError(null);
+    setCoordsDirty(false);
 
     if (orderToEdit) {
       setFormData({
@@ -85,7 +87,13 @@ export function CreateOrderModal({ isOpen, onClose, onSubmit, initialCoords, ord
   }, [isOpen, orderToEdit, initialCoords]);
 
   const handleChange = (e) => {
-    setFormData((prev) => ({ ...prev, [e.target.name]: e.target.value }));
+    const { name, value } = e.target;
+    if (name === 'deliveryAddress') {
+      setCoordsDirty(false);
+    } else if (name === 'latitude' || name === 'longitude') {
+      setCoordsDirty(true);
+    }
+    setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
   const handleLookupCoords = async () => {
@@ -104,6 +112,7 @@ export function CreateOrderModal({ isOpen, onClose, onSubmit, initialCoords, ord
         latitude: String(res.latitude),
         longitude: String(res.longitude),
       }));
+      setCoordsDirty(true);
     } catch (err) {
       setError(err.message || 'Could not locate coordinates for this address');
     } finally {
@@ -138,8 +147,8 @@ export function CreateOrderModal({ isOpen, onClose, onSubmit, initialCoords, ord
         throw new Error('Delivery address must be at least 3 characters long');
       }
 
-      const latNum = hasLat ? Number(formData.latitude) : null;
-      const lngNum = hasLng ? Number(formData.longitude) : null;
+      let latNum = hasLat ? Number(formData.latitude) : null;
+      let lngNum = hasLng ? Number(formData.longitude) : null;
 
       if (hasLat && (isNaN(latNum) || latNum < -90 || latNum > 90)) {
         throw new Error('Latitude must be between -90 and 90');
@@ -147,6 +156,11 @@ export function CreateOrderModal({ isOpen, onClose, onSubmit, initialCoords, ord
 
       if (hasLng && (isNaN(lngNum) || lngNum < -180 || lngNum > 180)) {
         throw new Error('Longitude must be between -180 and 180');
+      }
+
+      if (isEditMode && addressTrimmed !== (orderToEdit.deliveryAddress || '').trim() && !coordsDirty) {
+        latNum = null;
+        lngNum = null;
       }
 
       if (!formData.deliveryDate || !/^\d{4}-\d{2}-\d{2}$/.test(formData.deliveryDate)) {
