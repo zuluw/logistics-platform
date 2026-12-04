@@ -41,7 +41,7 @@ export class OrdersController {
 
   async createOrder(req, res, next) {
     try {
-      const order = await ordersService.createOrder(req.body);
+      const order = await ordersService.createOrder(req.body, req.user);
       return ApiResponse.created(res, order, 'Order created successfully');
     } catch (error) {
       next(error);
@@ -50,7 +50,7 @@ export class OrdersController {
 
   async updateOrder(req, res, next) {
     try {
-      const order = await ordersService.updateOrder(req.params.id, req.body);
+      const order = await ordersService.updateOrder(req.params.id, req.body, req.user);
       return ApiResponse.ok(res, order, 'Order updated successfully');
     } catch (error) {
       next(error);
@@ -59,7 +59,7 @@ export class OrdersController {
 
   async deleteOrder(req, res, next) {
     try {
-      await ordersService.deleteOrder(req.params.id);
+      await ordersService.deleteOrder(req.params.id, req.user);
       return ApiResponse.noContent(res);
     } catch (error) {
       next(error);

@@ -43,9 +43,10 @@ model User {
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
-  vehiclesAssigned Vehicle[] @relation("DriverVehicle")
-  routesCreated    Route[]   @relation("DispatcherRoutes")
-  routesDriven     Route[]   @relation("DriverRoutes")
+  vehiclesAssigned Vehicle[]  @relation("DriverVehicle")
+  routesCreated    Route[]    @relation("DispatcherRoutes")
+  routesDriven     Route[]    @relation("DriverRoutes")
+  auditLogs        AuditLog[] @relation("UserAuditLogs")
 
   @@map("users")
 }
@@ -124,4 +125,24 @@ model RoutePoint {
 
   @@index([routeId, stopSequence])
   @@map("route_points")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  userId     String?  @map("user_id")
+  actorEmail String?  @map("actor_email")
+  actorName  String?  @map("actor_name")
+  actorRole  Role?    @map("actor_role")
+  action     String
+  entityType String   @map("entity_type")
+  entityId   String?  @map("entity_id")
+  details    Json?
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  user User? @relation("UserAuditLogs", fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([userId])
+  @@index([entityType, action])
+  @@map("audit_logs")
 }

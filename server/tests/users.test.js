@@ -71,6 +71,84 @@ describe('Users Module API', () => {
     });
   });
 
+  it('POST /api/users returns 403 Forbidden for non-admin user', async () => {
+    const res = await request(app)
+      .post('/api/users')
+      .set('Authorization', `Bearer ${dispatcherToken}`)
+      .send({
+        email: 'newdriver@logistics.by',
+        password: 'password123',
+        fullName: 'New Driver',
+        role: 'DRIVER',
+      });
+
+    expect(res.status).toBe(403);
+    expect(res.body.success).toBe(false);
+  });
+
+  it('POST /api/users returns 400 when email already exists', async () => {
+    vi.spyOn(prisma.user, 'findUnique').mockResolvedValue({
+      id: 'existing-id',
+      email: 'existing@logistics.by',
+    });
+
+    const res = await request(app)
+      .post('/api/users')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        email: 'existing@logistics.by',
+        password: 'password123',
+        fullName: 'Existing User',
+        role: 'DISPATCHER',
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.success).toBe(false);
+    expect(res.body.message).toBe('User with this email already exists');
+  });
+
+  it('POST /api/users returns 201 Created and writes audit log when admin creates user', async () => {
+    vi.spyOn(prisma.user, 'findUnique').mockResolvedValue(null);
+    vi.spyOn(prisma.user, 'create').mockResolvedValue({
+      id: 'created-user-id',
+      email: 'newdriver@logistics.by',
+      fullName: 'Petr Petrov',
+      role: 'DRIVER',
+      phone: '+375291234567',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+    const auditCreateSpy = vi.spyOn(prisma.auditLog, 'create').mockResolvedValue({
+      id: 'audit-1',
+    });
+
+    const res = await request(app)
+      .post('/api/users')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        email: 'newdriver@logistics.by',
+        password: 'password123',
+        fullName: 'Petr Petrov',
+        role: 'DRIVER',
+        phone: '+375291234567',
+      });
+
+    expect(res.status).toBe(201);
+    expect(res.body.success).toBe(true);
+    expect(res.body.data.id).toBe('created-user-id');
+    expect(res.body.data.role).toBe('DRIVER');
+    expect(auditCreateSpy).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        userId: 'admin-user-id',
+        actorEmail: 'admin@logistics.by',
+        actorRole: 'ADMIN',
+        action: 'USER_CREATED',
+        entityType: 'USER',
+        entityId: 'created-user-id',
+      }),
+    });
+  });
+
   it('PATCH /api/users/:id/role returns 400 when changing own role', async () => {
     const res = await request(app)
       .patch('/api/users/admin-user-id/role')

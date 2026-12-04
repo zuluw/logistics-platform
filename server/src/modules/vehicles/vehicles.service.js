@@ -1,5 +1,6 @@
 import { prisma } from '../../config/prisma.js';
 import { ApiError } from '../../common/errors/apiError.js';
+import { auditService } from '../audit/audit.service.js';
 
 const DRIVER_SELECT = {
   id: true,
@@ -89,33 +90,64 @@ export class VehiclesService {
     return vehicle;
   }
 
-  async createVehicle(data) {
+  async createVehicle(data, actor = null) {
     if (data.currentDriverId) {
       await validateDriverAssignment(data.currentDriverId);
     }
 
-    return prisma.vehicle.create({
+    const createdVehicle = await prisma.vehicle.create({
       data,
       include: { currentDriver: { select: DRIVER_SELECT } },
     });
+
+    await auditService.log({
+      actor,
+      action: 'VEHICLE_CREATED',
+      entityType: 'VEHICLE',
+      entityId: createdVehicle.id,
+      details: {
+        brand: createdVehicle.brand,
+        licensePlate: createdVehicle.licensePlate,
+        capacityKg: createdVehicle.capacityKg,
+        volumeM3: createdVehicle.volumeM3,
+        currentDriverId: createdVehicle.currentDriverId,
+      },
+    });
+
+    return createdVehicle;
   }
 
-  async updateVehicle(id, data) {
+  async updateVehicle(id, data, actor = null) {
     await this.getVehicleById(id);
 
     if (data.currentDriverId) {
       await validateDriverAssignment(data.currentDriverId, id);
     }
 
-    return prisma.vehicle.update({
+    const updatedVehicle = await prisma.vehicle.update({
       where: { id },
       data,
       include: { currentDriver: { select: DRIVER_SELECT } },
     });
+
+    await auditService.log({
+      actor,
+      action: 'VEHICLE_UPDATED',
+      entityType: 'VEHICLE',
+      entityId: updatedVehicle.id,
+      details: {
+        brand: updatedVehicle.brand,
+        licensePlate: updatedVehicle.licensePlate,
+        status: updatedVehicle.status,
+        currentDriverId: updatedVehicle.currentDriverId,
+      },
+    });
+
+    return updatedVehicle;
   }
 
-  async deleteVehicle(id) {
-    await this.getVehicleById(id);
+  async deleteVehicle(id, actor = null) {
+    const vehicle = await this.getVehicleById(id);
 
     const activeRouteCount = await prisma.route.count({
       where: {
@@ -128,7 +160,20 @@ export class VehiclesService {
       throw ApiError.badRequest('Cannot delete a vehicle with active or draft routes');
     }
 
-    return prisma.vehicle.delete({ where: { id } });
+    const deleted = await prisma.vehicle.delete({ where: { id } });
+
+    await auditService.log({
+      actor,
+      action: 'VEHICLE_DELETED',
+      entityType: 'VEHICLE',
+      entityId: id,
+      details: {
+        brand: vehicle.brand,
+        licensePlate: vehicle.licensePlate,
+      },
+    });
+
+    return deleted;
   }
 }
 

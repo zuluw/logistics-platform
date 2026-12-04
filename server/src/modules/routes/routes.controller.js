@@ -31,7 +31,7 @@ export class RoutesController {
 
   async createRoute(req, res, next) {
     try {
-      const route = await routesService.createRoute(req.user.id, req.body);
+      const route = await routesService.createRoute(req.user.id, req.body, req.user);
       return ApiResponse.created(res, route, 'Route created successfully');
     } catch (error) {
       next(error);
@@ -40,7 +40,7 @@ export class RoutesController {
 
   async updateRoute(req, res, next) {
     try {
-      const route = await routesService.updateRoute(req.params.id, req.body);
+      const route = await routesService.updateRoute(req.params.id, req.body, req.user);
       return ApiResponse.ok(res, route, 'Route updated successfully');
     } catch (error) {
       next(error);
@@ -72,6 +72,7 @@ export class RoutesController {
         req.params.id,
         req.params.pointId,
         req.body.status,
+        req.user,
       );
       return ApiResponse.ok(res, route, 'Point status updated successfully');
     } catch (error) {
@@ -81,7 +82,11 @@ export class RoutesController {
 
   async reassignRouteVehicle(req, res, next) {
     try {
-      const route = await routesService.reassignRouteVehicle(req.params.id, req.body.vehicleId);
+      const route = await routesService.reassignRouteVehicle(
+        req.params.id,
+        req.body.vehicleId,
+        req.user,
+      );
       return ApiResponse.ok(res, route, 'Route vehicle reassigned successfully');
     } catch (error) {
       next(error);
@@ -90,7 +95,7 @@ export class RoutesController {
 
   async cancelRoute(req, res, next) {
     try {
-      const result = await routesService.cancelRoute(req.params.id);
+      const result = await routesService.cancelRoute(req.params.id, req.user);
       return ApiResponse.ok(res, result, 'Route cancelled and reset successfully');
     } catch (error) {
       next(error);

@@ -4,6 +4,7 @@ import { prisma } from '../../config/prisma.js';
 import { env } from '../../config/env.js';
 import { ApiError } from '../../common/errors/apiError.js';
 import { mailService } from '../../services/mail.service.js';
+import { auditService } from '../audit/audit.service.js';
 
 const generateToken = (user) => {
   return jwt.sign(
@@ -58,6 +59,18 @@ export class AuthService {
       },
     });
 
+    await auditService.log({
+      actor: user,
+      action: 'USER_REGISTERED',
+      entityType: 'USER',
+      entityId: user.id,
+      details: {
+        email: user.email,
+        fullName: user.fullName,
+        role: user.role,
+      },
+    });
+
     const token = generateToken(user);
 
     return { user, token };
@@ -90,6 +103,17 @@ export class AuthService {
 
     const { passwordHash: _, ...safeUser } = user;
     const token = generateToken(safeUser);
+
+    await auditService.log({
+      actor: safeUser,
+      action: 'USER_LOGIN',
+      entityType: 'USER',
+      entityId: safeUser.id,
+      details: {
+        email: safeUser.email,
+        role: safeUser.role,
+      },
+    });
 
     return { user: safeUser, token };
   }
@@ -154,6 +178,17 @@ export class AuthService {
       },
     });
 
+    await auditService.log({
+      actor: updatedUser,
+      action: 'PROFILE_UPDATED',
+      entityType: 'USER',
+      entityId: updatedUser.id,
+      details: {
+        fullName: updatedUser.fullName,
+        phone: updatedUser.phone,
+      },
+    });
+
     return updatedUser;
   }
 
@@ -177,6 +212,16 @@ export class AuthService {
     await prisma.user.update({
       where: { id: userId },
       data: { passwordHash },
+    });
+
+    await auditService.log({
+      actor: user,
+      action: 'PASSWORD_CHANGED',
+      entityType: 'USER',
+      entityId: userId,
+      details: {
+        email: user.email,
+      },
     });
 
     return { message: 'Password updated successfully' };
@@ -204,6 +249,16 @@ export class AuthService {
     );
 
     await mailService.sendPasswordResetEmail(user.email, resetToken);
+
+    await auditService.log({
+      actor: user,
+      action: 'PASSWORD_RESET_REQUESTED',
+      entityType: 'USER',
+      entityId: user.id,
+      details: {
+        email: user.email,
+      },
+    });
 
     return { message: 'Password reset email sent successfully' };
   }
@@ -233,6 +288,16 @@ export class AuthService {
     await prisma.user.update({
       where: { id: user.id },
       data: { passwordHash },
+    });
+
+    await auditService.log({
+      actor: user,
+      action: 'PASSWORD_RESET_COMPLETED',
+      entityType: 'USER',
+      entityId: user.id,
+      details: {
+        email: user.email,
+      },
     });
 
     return { message: 'Password has been reset successfully' };

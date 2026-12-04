@@ -1,5 +1,7 @@
+import bcrypt from 'bcryptjs';
 import { prisma } from '../../config/prisma.js';
 import { ApiError } from '../../common/errors/apiError.js';
+import { auditService } from '../audit/audit.service.js';
 
 export class UsersService {
   async getUsers({ page = 1, limit = 10, role, search } = {}) {
@@ -48,7 +50,57 @@ export class UsersService {
     };
   }
 
-  async updateUserRole(currentUserId, targetUserId, newRole) {
+  async createUser(actorOrId, { email, password, fullName, role, phone }) {
+    const actor = typeof actorOrId === 'object' ? actorOrId : { id: actorOrId };
+
+    const existingUser = await prisma.user.findUnique({
+      where: { email },
+    });
+
+    if (existingUser) {
+      throw ApiError.badRequest('User with this email already exists');
+    }
+
+    const passwordHash = await bcrypt.hash(password, 12);
+
+    const createdUser = await prisma.user.create({
+      data: {
+        email,
+        passwordHash,
+        fullName,
+        role,
+        phone: phone && phone.trim() ? phone.trim() : null,
+      },
+      select: {
+        id: true,
+        email: true,
+        fullName: true,
+        role: true,
+        phone: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    });
+
+    await auditService.log({
+      actor,
+      action: 'USER_CREATED',
+      entityType: 'USER',
+      entityId: createdUser.id,
+      details: {
+        email: createdUser.email,
+        fullName: createdUser.fullName,
+        role: createdUser.role,
+      },
+    });
+
+    return createdUser;
+  }
+
+  async updateUserRole(actorOrId, targetUserId, newRole) {
+    const currentUserId = typeof actorOrId === 'object' ? actorOrId?.id : actorOrId;
+    const actor = typeof actorOrId === 'object' ? actorOrId : { id: actorOrId };
+
     if (currentUserId === targetUserId) {
       throw ApiError.badRequest('Cannot change your own role');
     }
@@ -61,7 +113,7 @@ export class UsersService {
       throw ApiError.notFound('User not found');
     }
 
-    return prisma.user.update({
+    const updatedUser = await prisma.user.update({
       where: { id: targetUserId },
       data: { role: newRole },
       select: {
@@ -74,9 +126,27 @@ export class UsersService {
         updatedAt: true,
       },
     });
+
+    await auditService.log({
+      actor,
+      action: 'USER_ROLE_UPDATED',
+      entityType: 'USER',
+      entityId: updatedUser.id,
+      details: {
+        email: updatedUser.email,
+        fullName: updatedUser.fullName,
+        previousRole: targetUser.role,
+        newRole,
+      },
+    });
+
+    return updatedUser;
   }
 
-  async deleteUser(currentUserId, targetUserId) {
+  async deleteUser(actorOrId, targetUserId) {
+    const currentUserId = typeof actorOrId === 'object' ? actorOrId?.id : actorOrId;
+    const actor = typeof actorOrId === 'object' ? actorOrId : { id: actorOrId };
+
     if (currentUserId === targetUserId) {
       throw ApiError.badRequest('Cannot delete your own account');
     }
@@ -102,9 +172,23 @@ export class UsersService {
       throw ApiError.badRequest('Cannot delete user with active assignments');
     }
 
-    return prisma.user.delete({
+    const deleted = await prisma.user.delete({
       where: { id: targetUserId },
     });
+
+    await auditService.log({
+      actor,
+      action: 'USER_DELETED',
+      entityType: 'USER',
+      entityId: targetUserId,
+      details: {
+        email: targetUser.email,
+        fullName: targetUser.fullName,
+        role: targetUser.role,
+      },
+    });
+
+    return deleted;
   }
 }
 
