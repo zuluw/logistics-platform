@@ -101,6 +101,7 @@ async function main() {
     {
       customerName: 'TechnoSphera LLC',
       customerPhone: '+375291110011',
+      customerEmail: 'orders@technosphera.by',
       deliveryAddress: 'Minsk, Nezavisimosti Ave 4',
       latitude: 53.8961,
       longitude: 27.5503,
@@ -114,6 +115,7 @@ async function main() {
     {
       customerName: 'Smirnov Retail',
       customerPhone: '+375292220022',
+      customerEmail: 'retail@smirnov.by',
       deliveryAddress: 'Minsk, Nemiga St 5',
       latitude: 53.9031,
       longitude: 27.5518,
@@ -127,6 +129,7 @@ async function main() {
     {
       customerName: 'Electronics Store',
       customerPhone: '+375293330033',
+      customerEmail: 'sales@electronics.by',
       deliveryAddress: 'Minsk, Pritytskogo St 29',
       latitude: 53.9082,
       longitude: 27.4872,
@@ -140,6 +143,7 @@ async function main() {
     {
       customerName: 'Vostok Logistics Hub',
       customerPhone: '+375294440044',
+      customerEmail: 'dispatch@vostokhub.by',
       deliveryAddress: 'Minsk, Mayakovskogo St 15',
       latitude: 53.8765,
       longitude: 27.5684,
@@ -153,6 +157,7 @@ async function main() {
     {
       customerName: 'Green Market Central',
       customerPhone: '+375295550055',
+      customerEmail: 'info@greenmarket.by',
       deliveryAddress: 'Minsk, Kozlova St 8',
       latitude: 53.9075,
       longitude: 27.5892,
@@ -166,6 +171,7 @@ async function main() {
     {
       customerName: 'Prime Cargo Point',
       customerPhone: '+375296660066',
+      customerEmail: 'cargo@primepoint.by',
       deliveryAddress: 'Minsk, Dzerzhinskogo Ave 57',
       latitude: 53.8721,
       longitude: 27.4984,

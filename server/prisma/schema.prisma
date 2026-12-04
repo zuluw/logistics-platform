@@ -70,6 +70,7 @@ model Order {
   id              String      @id @default(uuid())
   customerName    String      @map("customer_name")
   customerPhone   String      @map("customer_phone")
+  customerEmail   String?     @map("customer_email")
   deliveryAddress String      @map("delivery_address")
   latitude        Float
   longitude       Float

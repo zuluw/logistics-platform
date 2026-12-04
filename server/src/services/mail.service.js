@@ -1,6 +1,16 @@
 import nodemailer from 'nodemailer';
 import { env } from '../config/env.js';
 
+function escapeHtml(value) {
+  if (value === null || value === undefined) return '';
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
 class MailService {
   constructor() {
     this.transporter = null;
@@ -98,12 +108,12 @@ class MailService {
       html,
     });
 
-    const previewUrl = nodemailer.getTestMessageUrl(info);
+    const previewUrl = nodemailer.getTestMessageUrl(info) || null;
     if (previewUrl) {
       console.log('Preview URL: ' + previewUrl);
     }
 
-    return info;
+    return { info, previewUrl };
   }
 
   async sendDeliveryConfirmationEmail(toEmail, orderDetails) {
@@ -119,6 +129,11 @@ class MailService {
           dateStyle: 'medium',
           timeStyle: 'short',
         });
+
+    const safeCustomer = escapeHtml(customerName || 'Valued Customer');
+    const safeAddress = escapeHtml(deliveryAddress || 'N/A');
+    const safeCourier = escapeHtml(courierName || 'Fleet Driver');
+    const safeTime = escapeHtml(formattedTime);
 
     const html = `<!DOCTYPE html>
 <html lang="en">
@@ -138,25 +153,25 @@ class MailService {
               </div>
               <h1 style="margin: 0 0 10px 0; font-size: 20px; font-weight: 700; color: #09090b; letter-spacing: -0.025em;">Delivery Confirmation</h1>
               <p style="margin: 0 0 24px 0; font-size: 14px; line-height: 1.6; color: #71717a;">
-                Hello <strong>${customerName || 'Valued Customer'}</strong>, your package has been successfully delivered!
+                Hello <strong>${safeCustomer}</strong>, your package has been successfully delivered!
               </p>
 
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border: 1px solid #e4e4e7; border-radius: 8px; margin-bottom: 24px;">
                 <tr>
                   <td style="padding: 12px 16px; border-bottom: 1px solid #f4f4f5; font-size: 13px; color: #71717a; width: 140px;">Customer:</td>
-                  <td style="padding: 12px 16px; border-bottom: 1px solid #f4f4f5; font-size: 13px; font-weight: 600; color: #09090b;">${customerName || 'N/A'}</td>
+                  <td style="padding: 12px 16px; border-bottom: 1px solid #f4f4f5; font-size: 13px; font-weight: 600; color: #09090b;">${safeCustomer}</td>
                 </tr>
                 <tr>
                   <td style="padding: 12px 16px; border-bottom: 1px solid #f4f4f5; font-size: 13px; color: #71717a;">Delivery Address:</td>
-                  <td style="padding: 12px 16px; border-bottom: 1px solid #f4f4f5; font-size: 13px; font-weight: 600; color: #09090b;">${deliveryAddress || 'N/A'}</td>
+                  <td style="padding: 12px 16px; border-bottom: 1px solid #f4f4f5; font-size: 13px; font-weight: 600; color: #09090b;">${safeAddress}</td>
                 </tr>
                 <tr>
                   <td style="padding: 12px 16px; border-bottom: 1px solid #f4f4f5; font-size: 13px; color: #71717a;">Delivery Time:</td>
-                  <td style="padding: 12px 16px; border-bottom: 1px solid #f4f4f5; font-size: 13px; font-weight: 600; color: #09090b;">${formattedTime}</td>
+                  <td style="padding: 12px 16px; border-bottom: 1px solid #f4f4f5; font-size: 13px; font-weight: 600; color: #09090b;">${safeTime}</td>
                 </tr>
                 <tr>
                   <td style="padding: 12px 16px; font-size: 13px; color: #71717a;">Delivered by:</td>
-                  <td style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #09090b;">${courierName || 'Fleet Driver'}</td>
+                  <td style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #09090b;">${safeCourier}</td>
                 </tr>
               </table>
 
@@ -175,17 +190,17 @@ class MailService {
     const info = await transporter.sendMail({
       from: process.env.SMTP_FROM || '"Logistics Platform" <no-reply@logistics.platform>',
       to: toEmail,
-      subject: `Delivery Confirmation - Order Delivered`,
+      subject: 'Delivery Confirmation - Order Delivered',
       text: `Hello ${customerName}, your delivery to ${deliveryAddress} was completed at ${formattedTime} by ${courierName}.`,
       html,
     });
 
-    const previewUrl = nodemailer.getTestMessageUrl(info);
+    const previewUrl = nodemailer.getTestMessageUrl(info) || null;
     if (previewUrl) {
       console.log('Preview URL: ' + previewUrl);
     }
 
-    return info;
+    return { info, previewUrl };
   }
 }
 

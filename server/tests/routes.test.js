@@ -5,6 +5,7 @@ import app from '../src/app.js';
 import { prisma } from '../src/config/prisma.js';
 import { env } from '../src/config/env.js';
 import { osrmService } from '../src/services/osrm.service.js';
+import { mailService } from '../src/services/mail.service.js';
 
 describe('Routes Module API', () => {
   const dispatcherToken = jwt.sign(
@@ -639,6 +640,125 @@ describe('Routes Module API', () => {
     expect(res.status).toBe(400);
     expect(res.body.success).toBe(false);
     expect(res.body.message).toContain('exceeds new vehicle volume capacity');
+  });
+
+  it('PATCH /api/routes/:id/points/:pointId sends delivery confirmation email when customerEmail is present and status is DELIVERED', async () => {
+    const routeId = '123e4567-e89b-12d3-a456-426614174030';
+    const pointId = '123e4567-e89b-12d3-a456-426614174040';
+    const orderId = '123e4567-e89b-12d3-a456-426614174020';
+    const vehicleId = '123e4567-e89b-12d3-a456-426614174010';
+
+    vi.spyOn(prisma.route, 'findUnique')
+      .mockResolvedValueOnce({
+        id: routeId,
+        status: 'ACTIVE',
+        vehicleId,
+        driverId,
+        driver: {
+          id: driverId,
+          fullName: 'Ivan Ivanov',
+          phone: '+375294445566',
+        },
+        routePoints: [
+          {
+            id: pointId,
+            routeId,
+            orderId,
+            stopSequence: 1,
+            order: {
+              id: orderId,
+              customerName: 'TechnoSphere LLC',
+              customerEmail: 'orders@technosphera.by',
+              deliveryAddress: 'Minsk, Nezavisimosti Ave 4',
+              status: 'ASSIGNED',
+            },
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        id: routeId,
+        status: 'COMPLETED',
+        vehicleId,
+        driverId,
+        polylineGeometry: '{"type":"LineString","coordinates":[]}',
+        vehicle: {
+          id: vehicleId,
+          status: 'AVAILABLE',
+        },
+        driver: {
+          id: driverId,
+          fullName: 'Ivan Ivanov',
+          email: 'driver@logistics.by',
+          phone: '+375294445566',
+        },
+        dispatcher: {
+          id: '123e4567-e89b-12d3-a456-426614174090',
+          fullName: 'Elena Smirnova',
+          email: 'dispatcher@logistics.by',
+        },
+        routePoints: [
+          {
+            id: pointId,
+            routeId,
+            orderId,
+            stopSequence: 1,
+            actualArrival: new Date(),
+            order: {
+              id: orderId,
+              customerName: 'TechnoSphere LLC',
+              customerEmail: 'orders@technosphera.by',
+              status: 'DELIVERED',
+            },
+          },
+        ],
+      });
+
+    vi.spyOn(prisma, '$transaction').mockImplementation(async (callback) => {
+      return callback({
+        routePoint: {
+          update: vi.fn(),
+          findMany: vi.fn().mockResolvedValue([
+            {
+              id: pointId,
+              orderId,
+              order: { id: orderId, status: 'DELIVERED' },
+            },
+          ]),
+        },
+        order: { update: vi.fn() },
+        route: { update: vi.fn() },
+        vehicle: { update: vi.fn() },
+      });
+    });
+
+    const sendMailSpy = vi
+      .spyOn(mailService, 'sendDeliveryConfirmationEmail')
+      .mockResolvedValueOnce({
+        info: {},
+        previewUrl: 'https://ethereal.email/message/test-preview',
+      });
+
+    const res = await request(app)
+      .patch(`/api/routes/${routeId}/points/${pointId}`)
+      .set('Authorization', `Bearer ${driverToken}`)
+      .send({ status: 'DELIVERED' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(sendMailSpy).toHaveBeenCalledWith(
+      'orders@technosphera.by',
+      expect.objectContaining({
+        customerName: 'TechnoSphere LLC',
+        deliveryAddress: 'Minsk, Nezavisimosti Ave 4',
+        courierName: 'Ivan Ivanov',
+      })
+    );
+    expect(res.body.data.deliveryNotification).toEqual({
+      sent: true,
+      recipient: 'orders@technosphera.by',
+      customerName: 'TechnoSphere LLC',
+      previewUrl: 'https://ethereal.email/message/test-preview',
+    });
   });
 
   it('PATCH /api/routes/:id/points/:pointId completes route and frees vehicle when last stop is cancelled', async () => {
