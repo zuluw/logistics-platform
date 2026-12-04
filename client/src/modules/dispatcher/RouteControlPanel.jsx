@@ -14,6 +14,7 @@ import {
   ArrowUp,
   ArrowDown,
   Edit2,
+  GripVertical,
 } from 'lucide-react';
 import { apiClient } from '../../api/client.js';
 import { printWaybill } from '../../utils/printWaybill.js';
@@ -41,6 +42,7 @@ export function RouteControlPanel({
   onCalculateRoute,
   onAutoAllocate,
   onAutoDistribute,
+  onMoveFleetOrder,
   onConfirmFleetPlan,
   onClearFleetPreview,
   onReorderPreviewStop,
@@ -52,6 +54,12 @@ export function RouteControlPanel({
   const [drivers, setDrivers] = useState([]);
   const [selectedDriverId, setSelectedDriverId] = useState('');
   const [confirmResetRouteId, setConfirmResetRouteId] = useState(null);
+
+  const [draggedPreviewIndex, setDraggedPreviewIndex] = useState(null);
+  const [dragOverPreviewIndex, setDragOverPreviewIndex] = useState(null);
+
+  const [draggedFleetItem, setDraggedFleetItem] = useState(null);
+  const [fleetDropTarget, setFleetDropTarget] = useState(null);
 
   useEffect(() => {
     apiClient
@@ -130,9 +138,151 @@ export function RouteControlPanel({
       (r.routePoints || []).some((p) => p.order?.status === 'CANCELLED')
   );
 
+  const activeFleetPlansCount = (fleetPreview?.plans || []).filter(
+    (p) => (p.orderedOrders || []).length > 0
+  ).length;
+
+  const isFleetBusy = isCalculating || isCreating;
+
   const handleConfirmReset = async (routeId) => {
     await onCancelRoute?.(routeId);
     setConfirmResetRouteId(null);
+  };
+
+  const handlePreviewDragStart = (e, idx) => {
+    if (isCalculating || isCreating) {
+      e.preventDefault();
+      return;
+    }
+    setDraggedPreviewIndex(idx);
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', String(idx));
+  };
+
+  const handlePreviewDragOver = (e, idx) => {
+    if (draggedPreviewIndex === null || isCalculating || isCreating) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    if (dragOverPreviewIndex !== idx) {
+      setDragOverPreviewIndex(idx);
+    }
+  };
+
+  const handlePreviewDrop = (e, dropIdx) => {
+    e.preventDefault();
+    const fromIdx = draggedPreviewIndex;
+    setDraggedPreviewIndex(null);
+    setDragOverPreviewIndex(null);
+    if (fromIdx === null || fromIdx === dropIdx || !onReorderPreviewStop) return;
+    onReorderPreviewStop(fromIdx, dropIdx);
+  };
+
+  const handlePreviewDragEnd = () => {
+    setDraggedPreviewIndex(null);
+    setDragOverPreviewIndex(null);
+  };
+
+  const getPayloadFromDrop = (e) => {
+    if (draggedFleetItem) return draggedFleetItem;
+    try {
+      const raw = e.dataTransfer.getData('application/json');
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const handleFleetDragStart = (e, fromVehicleId, orderId) => {
+    if (isFleetBusy || !onMoveFleetOrder) {
+      e.preventDefault();
+      return;
+    }
+    const payload = { fromVehicleId, orderId };
+    setDraggedFleetItem(payload);
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('application/json', JSON.stringify(payload));
+  };
+
+  const handleFleetDragEnd = () => {
+    setDraggedFleetItem(null);
+    setFleetDropTarget(null);
+  };
+
+  const handleFleetVehicleDragOver = (e, vehicleId) => {
+    if (!draggedFleetItem || isFleetBusy) return;
+    if (draggedFleetItem.fromVehicleId === vehicleId) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    if (fleetDropTarget?.type !== 'vehicle' || fleetDropTarget?.vehicleId !== vehicleId) {
+      setFleetDropTarget({ type: 'vehicle', vehicleId });
+    }
+  };
+
+  const handleFleetVehicleDrop = (e, vehicleId) => {
+    e.preventDefault();
+    const payload = getPayloadFromDrop(e);
+    setDraggedFleetItem(null);
+    setFleetDropTarget(null);
+    if (!payload || !onMoveFleetOrder || isFleetBusy) return;
+    if (payload.fromVehicleId === vehicleId) return;
+    onMoveFleetOrder({
+      fromVehicleId: payload.fromVehicleId,
+      orderId: payload.orderId,
+      toVehicleId: vehicleId,
+      toIndex: null,
+    });
+  };
+
+  const handleFleetStopDragOver = (e, vehicleId, stopIdx) => {
+    if (!draggedFleetItem || isFleetBusy) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'move';
+    if (
+      fleetDropTarget?.type !== 'stop' ||
+      fleetDropTarget?.vehicleId !== vehicleId ||
+      fleetDropTarget?.index !== stopIdx
+    ) {
+      setFleetDropTarget({ type: 'stop', vehicleId, index: stopIdx });
+    }
+  };
+
+  const handleFleetStopDrop = (e, vehicleId, stopIdx) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const payload = getPayloadFromDrop(e);
+    setDraggedFleetItem(null);
+    setFleetDropTarget(null);
+    if (!payload || !onMoveFleetOrder || isFleetBusy) return;
+    onMoveFleetOrder({
+      fromVehicleId: payload.fromVehicleId,
+      orderId: payload.orderId,
+      toVehicleId: vehicleId,
+      toIndex: stopIdx,
+    });
+  };
+
+  const handleFleetUnassignedDragOver = (e) => {
+    if (!draggedFleetItem || draggedFleetItem.fromVehicleId === null || isFleetBusy) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    if (fleetDropTarget?.type !== 'unassigned') {
+      setFleetDropTarget({ type: 'unassigned' });
+    }
+  };
+
+  const handleFleetUnassignedDrop = (e) => {
+    e.preventDefault();
+    const payload = getPayloadFromDrop(e);
+    setDraggedFleetItem(null);
+    setFleetDropTarget(null);
+    if (!payload || payload.fromVehicleId === null || !onMoveFleetOrder || isFleetBusy) return;
+    onMoveFleetOrder({
+      fromVehicleId: payload.fromVehicleId,
+      orderId: payload.orderId,
+      toVehicleId: null,
+      toIndex: null,
+    });
   };
 
   return (
@@ -451,7 +601,7 @@ export function RouteControlPanel({
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-indigo-700">
                 <Layers className="h-4 w-4 text-indigo-600" />
-                <span>Auto-Distribution Plan ({fleetPreview.plans?.length || 0} routes)</span>
+                <span>Auto-Distribution Plan ({activeFleetPlansCount} routes)</span>
               </div>
               <button
                 type="button"
@@ -463,13 +613,36 @@ export function RouteControlPanel({
               </button>
             </div>
 
-            <div className="space-y-2.5 max-h-72 overflow-y-auto pr-0.5">
+            <p className="text-[11px] text-slate-500">
+              Drag orders between vehicles to reassign, or reorder stops inside any route.
+            </p>
+
+            <div className="space-y-2.5 max-h-96 overflow-y-auto pr-0.5">
               {(fleetPreview.plans || []).map((plan, idx) => {
                 const color = PREVIEW_COLORS[idx % PREVIEW_COLORS.length];
+                const vehicleId = plan.vehicle?.id;
+                const usedWeight = (plan.orderedOrders || []).reduce(
+                  (sum, o) => sum + (Number(o.weightKg) || 0),
+                  0
+                );
+                const usedVolume = (plan.orderedOrders || []).reduce(
+                  (sum, o) => sum + (Number(o.volumeM3) || 0),
+                  0
+                );
+                const isVehicleDropTarget =
+                  fleetDropTarget?.type === 'vehicle' &&
+                  fleetDropTarget?.vehicleId === vehicleId;
+
                 return (
                   <div
-                    key={plan.vehicle?.id || idx}
-                    className="rounded-lg bg-white border border-indigo-100 p-2.5 space-y-2 text-xs shadow-2xs"
+                    key={vehicleId || idx}
+                    onDragOver={(e) => handleFleetVehicleDragOver(e, vehicleId)}
+                    onDrop={(e) => handleFleetVehicleDrop(e, vehicleId)}
+                    className={`rounded-lg bg-white border p-2.5 space-y-2 text-xs shadow-2xs transition-all ${
+                      isVehicleDropTarget
+                        ? 'border-indigo-500 ring-2 ring-indigo-300 bg-indigo-50/30'
+                        : 'border-indigo-100'
+                    }`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 min-w-0">
@@ -482,54 +655,152 @@ export function RouteControlPanel({
                         </span>
                       </div>
                       <span className="text-[11px] font-semibold text-slate-600 shrink-0">
-                        {Number(plan.distanceKm || 0).toFixed(1)} km &bull; {plan.durationMin} min
+                        {Number(plan.distanceKm || 0).toFixed(1)} km &bull; {plan.durationMin || 0} min
                       </span>
                     </div>
 
-                    <div className="text-[11px] text-slate-500">
-                      Driver: <strong className="text-slate-700">{plan.driver?.fullName || 'Unassigned'}</strong>
+                    <div className="flex items-center justify-between text-[11px] text-slate-500">
+                      <span>
+                        Driver: <strong className="text-slate-700">{plan.driver?.fullName || 'Unassigned'}</strong>
+                      </span>
+                      <span className="font-mono text-[10px]">
+                        {usedWeight.toFixed(0)}/{plan.vehicle?.capacityKg}kg &bull; {usedVolume.toFixed(1)}/{plan.vehicle?.volumeM3}m<sup>3</sup>
+                      </span>
                     </div>
 
-                    <div className="divide-y divide-slate-100 border-t border-slate-100 pt-1">
-                      {(plan.orderedOrders || []).map((order, stopIdx) => (
-                        <div key={order.id} className="py-1 flex items-center justify-between gap-2 text-[11px]">
-                          <span className="truncate text-slate-700">
-                            <strong className="text-slate-900">#{stopIdx + 1}</strong> {order.customerName}
-                          </span>
-                          {order.estimatedArrivalTime && (
-                            <span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-1.5 py-0.2 rounded shrink-0">
-                              ETA {order.estimatedArrivalTime}
-                            </span>
-                          )}
-                        </div>
-                      ))}
-                    </div>
+                    {(plan.orderedOrders || []).length === 0 ? (
+                      <div className="rounded-md border border-dashed border-slate-300 bg-slate-50 py-3 px-2 text-center text-[11px] text-slate-400">
+                        0 stops &mdash; drop an order here to assign
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-slate-100 border-t border-slate-100 pt-1">
+                        {(plan.orderedOrders || []).map((order, stopIdx) => {
+                          const isDragging =
+                            draggedFleetItem?.fromVehicleId === vehicleId &&
+                            draggedFleetItem?.orderId === order.id;
+                          const isStopDropTarget =
+                            fleetDropTarget?.type === 'stop' &&
+                            fleetDropTarget?.vehicleId === vehicleId &&
+                            fleetDropTarget?.index === stopIdx &&
+                            !(
+                              draggedFleetItem?.fromVehicleId === vehicleId &&
+                              draggedFleetItem?.orderId === order.id
+                            );
+
+                          return (
+                            <div
+                              key={order.id}
+                              draggable={!isFleetBusy && Boolean(onMoveFleetOrder)}
+                              onDragStart={(e) => handleFleetDragStart(e, vehicleId, order.id)}
+                              onDragOver={(e) => handleFleetStopDragOver(e, vehicleId, stopIdx)}
+                              onDrop={(e) => handleFleetStopDrop(e, vehicleId, stopIdx)}
+                              onDragEnd={handleFleetDragEnd}
+                              className={`py-1.5 px-1 rounded flex items-center justify-between gap-2 text-[11px] transition-colors ${
+                                !isFleetBusy && onMoveFleetOrder
+                                  ? 'cursor-grab active:cursor-grabbing hover:bg-slate-50'
+                                  : ''
+                              } ${isDragging ? 'opacity-40 bg-slate-100' : ''} ${
+                                isStopDropTarget
+                                  ? 'bg-indigo-50 ring-1 ring-inset ring-indigo-400'
+                                  : ''
+                              }`}
+                            >
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <GripVertical className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                                <span className="truncate text-slate-700">
+                                  <strong className="text-slate-900">#{stopIdx + 1}</strong> {order.customerName}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <span className="text-[10px] text-slate-400 font-mono">
+                                  {order.weightKg}kg
+                                </span>
+                                {order.estimatedArrivalTime && (
+                                  <span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-1.5 py-0.2 rounded">
+                                    ETA {order.estimatedArrivalTime}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 );
               })}
             </div>
 
-            {fleetPreview.unassignedOrders?.length > 0 && (
-              <div className="rounded-lg bg-amber-50 border border-amber-200 p-2.5 text-[11px] text-amber-800 space-y-1">
-                <div className="font-semibold flex items-center gap-1.5">
-                  <AlertTriangle className="h-3.5 w-3.5 text-amber-600 shrink-0" />
-                  <span>{fleetPreview.unassignedOrders.length} order(s) left unassigned</span>
+            {((fleetPreview.unassignedOrders || []).length > 0 ||
+              (draggedFleetItem && draggedFleetItem.fromVehicleId !== null)) && (
+              <div
+                onDragOver={handleFleetUnassignedDragOver}
+                onDrop={handleFleetUnassignedDrop}
+                className={`rounded-lg border p-2.5 text-[11px] space-y-1.5 transition-all ${
+                  fleetDropTarget?.type === 'unassigned'
+                    ? 'bg-amber-100/80 border-amber-500 ring-2 ring-amber-300 text-amber-900'
+                    : 'bg-amber-50 border-amber-200 text-amber-800'
+                }`}
+              >
+                <div className="font-semibold flex items-center justify-between gap-1.5">
+                  <span className="flex items-center gap-1.5">
+                    <AlertTriangle className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                    <span>
+                      {(fleetPreview.unassignedOrders || []).length} unassigned order(s)
+                    </span>
+                  </span>
+                  <span className="text-[10px] font-normal text-amber-700">
+                    Drag to assign / drop to unassign
+                  </span>
                 </div>
-                <p className="text-amber-700">
-                  Exceeded fleet capacity, delivery date, or time windows.
-                </p>
+
+                {(fleetPreview.unassignedOrders || []).length > 0 ? (
+                  <div className="space-y-1 max-h-32 overflow-y-auto pt-1">
+                    {fleetPreview.unassignedOrders.map((order) => {
+                      const isDragging =
+                        draggedFleetItem?.fromVehicleId === null &&
+                        draggedFleetItem?.orderId === order.id;
+
+                      return (
+                        <div
+                          key={order.id}
+                          draggable={!isFleetBusy && Boolean(onMoveFleetOrder)}
+                          onDragStart={(e) => handleFleetDragStart(e, null, order.id)}
+                          onDragEnd={handleFleetDragEnd}
+                          className={`rounded bg-white border border-amber-200 px-2 py-1 flex items-center justify-between gap-2 text-slate-800 ${
+                            !isFleetBusy && onMoveFleetOrder
+                              ? 'cursor-grab active:cursor-grabbing hover:border-amber-400'
+                              : ''
+                          } ${isDragging ? 'opacity-40' : ''}`}
+                        >
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <GripVertical className="h-3 w-3 text-slate-400 shrink-0" />
+                            <span className="truncate font-medium">{order.customerName}</span>
+                          </div>
+                          <span className="text-[10px] text-slate-500 font-mono shrink-0">
+                            {order.weightKg}kg / {order.volumeM3}m<sup>3</sup>
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-amber-700 text-[10px]">
+                    Drop an assigned stop here to remove it from its vehicle.
+                  </p>
+                )}
               </div>
             )}
 
             <Button
               variant="primary"
               className="w-full gap-1.5 text-xs bg-emerald-600 hover:bg-emerald-700 focus:ring-emerald-500"
-              disabled={!fleetPreview.plans?.length || isCreating}
+              disabled={activeFleetPlansCount === 0 || isFleetBusy}
               isLoading={isCreating}
               onClick={onConfirmFleetPlan}
             >
               <CheckCircle className="h-3.5 w-3.5" />
-              <span>Confirm & Dispatch All ({fleetPreview.plans?.length || 0})</span>
+              <span>Confirm & Dispatch All ({activeFleetPlansCount})</span>
             </Button>
           </div>
         )}
@@ -577,55 +848,81 @@ export function RouteControlPanel({
               <div className="flex items-center justify-between text-xs font-semibold text-slate-700">
                 <span>Waypoints Sequence ({previewRoute.orderedOrders?.length || 0} stops):</span>
                 {previewRoute.orderedOrders?.length > 1 && (
-                  <span className="text-[10px] font-normal text-slate-500">Manual order</span>
+                  <span className="text-[10px] font-normal text-slate-500">Drag to reorder</span>
                 )}
               </div>
               <div className="max-h-52 overflow-y-auto divide-y divide-indigo-100/60 rounded-lg bg-white border border-indigo-100 p-2 text-xs">
-                {previewRoute.orderedOrders?.map((order, idx) => (
-                  <div key={order.id} className="py-1.5 flex items-start gap-2">
-                    <span className="flex items-center justify-center w-5 h-5 rounded-full bg-indigo-600 text-white text-[10px] font-bold shrink-0 mt-0.5">
-                      {idx + 1}
-                    </span>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="font-semibold text-slate-800 truncate">{order.customerName}</p>
-                        {order.estimatedArrivalTime && (
-                          <span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded shrink-0">
-                            ETA {order.estimatedArrivalTime}
-                          </span>
+                {previewRoute.orderedOrders?.map((order, idx) => {
+                  const canReorder =
+                    Boolean(onReorderPreviewStop) &&
+                    previewRoute.orderedOrders.length > 1 &&
+                    !isCalculating &&
+                    !isCreating;
+                  const isDragging = draggedPreviewIndex === idx;
+                  const isDragTarget =
+                    dragOverPreviewIndex === idx && draggedPreviewIndex !== idx;
+
+                  return (
+                    <div
+                      key={order.id}
+                      draggable={canReorder}
+                      onDragStart={(e) => handlePreviewDragStart(e, idx)}
+                      onDragOver={(e) => handlePreviewDragOver(e, idx)}
+                      onDrop={(e) => handlePreviewDrop(e, idx)}
+                      onDragEnd={handlePreviewDragEnd}
+                      className={`py-1.5 px-1 rounded flex items-start gap-2 transition-colors ${
+                        canReorder ? 'cursor-grab active:cursor-grabbing hover:bg-slate-50' : ''
+                      } ${isDragging ? 'opacity-45 bg-slate-100' : ''} ${
+                        isDragTarget ? 'bg-indigo-50 ring-1 ring-inset ring-indigo-400' : ''
+                      }`}
+                    >
+                      {previewRoute.orderedOrders.length > 1 && (
+                        <GripVertical className="h-3.5 w-3.5 text-slate-400 shrink-0 mt-1" />
+                      )}
+                      <span className="flex items-center justify-center w-5 h-5 rounded-full bg-indigo-600 text-white text-[10px] font-bold shrink-0 mt-0.5">
+                        {idx + 1}
+                      </span>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="font-semibold text-slate-800 truncate">{order.customerName}</p>
+                          {order.estimatedArrivalTime && (
+                            <span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded shrink-0">
+                              ETA {order.estimatedArrivalTime}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-slate-500 truncate">{order.deliveryAddress}</p>
+                        {(order.timeWindowStart || order.timeWindowEnd) && (
+                          <p className="text-[10px] text-slate-400 mt-0.5">
+                            Window: {order.timeWindowStart || '00:00'} - {order.timeWindowEnd || '23:59'}
+                          </p>
                         )}
                       </div>
-                      <p className="text-[11px] text-slate-500 truncate">{order.deliveryAddress}</p>
-                      {(order.timeWindowStart || order.timeWindowEnd) && (
-                        <p className="text-[10px] text-slate-400 mt-0.5">
-                          Window: {order.timeWindowStart || '00:00'} - {order.timeWindowEnd || '23:59'}
-                        </p>
+                      {onReorderPreviewStop && previewRoute.orderedOrders.length > 1 && (
+                        <div className="flex flex-col gap-0.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={idx === 0 || isCalculating}
+                            onClick={() => onReorderPreviewStop(idx, idx - 1)}
+                            title="Move up"
+                            className="p-0.5 rounded hover:bg-slate-100 text-slate-500 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                          >
+                            <ArrowUp className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === previewRoute.orderedOrders.length - 1 || isCalculating}
+                            onClick={() => onReorderPreviewStop(idx, idx + 1)}
+                            title="Move down"
+                            className="p-0.5 rounded hover:bg-slate-100 text-slate-500 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                          >
+                            <ArrowDown className="h-3 w-3" />
+                          </button>
+                        </div>
                       )}
                     </div>
-                    {onReorderPreviewStop && previewRoute.orderedOrders.length > 1 && (
-                      <div className="flex flex-col gap-0.5 shrink-0">
-                        <button
-                          type="button"
-                          disabled={idx === 0 || isCalculating}
-                          onClick={() => onReorderPreviewStop(idx, idx - 1)}
-                          title="Move up"
-                          className="p-0.5 rounded hover:bg-slate-100 text-slate-500 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
-                        >
-                          <ArrowUp className="h-3 w-3" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={idx === previewRoute.orderedOrders.length - 1 || isCalculating}
-                          onClick={() => onReorderPreviewStop(idx, idx + 1)}
-                          title="Move down"
-                          className="p-0.5 rounded hover:bg-slate-100 text-slate-500 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
-                        >
-                          <ArrowDown className="h-3 w-3" />
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
 
