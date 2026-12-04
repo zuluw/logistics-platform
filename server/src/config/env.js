@@ -11,6 +11,15 @@ const envSchema = z.object({
   JWT_EXPIRES_IN: z.string().default('7d'),
   OSRM_API_URL: z.string().url().default('http://router.project-osrm.org'),
   CLIENT_URL: z.string().default('http://localhost:5173'),
+  SMTP_HOST: z.string().optional().default(''),
+  SMTP_PORT: z.preprocess(
+    (val) => (val === '' || val === undefined || val === null ? 587 : val),
+    z.coerce.number().int().positive()
+  ),
+  SMTP_SECURE: z.string().optional().default('false'),
+  SMTP_USER: z.string().optional().default(''),
+  SMTP_PASS: z.string().optional().default(''),
+  SMTP_FROM: z.string().optional().default(''),
 });
 
 const parseEnv = () => {
