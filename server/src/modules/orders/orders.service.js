@@ -146,9 +146,26 @@ export class OrdersService {
       payload.deliveryDate = payload.deliveryDate ? normalizeDateOnly(payload.deliveryDate) : null;
     }
 
+    const normalizedNewAddress = payload.deliveryAddress?.trim();
+    if (normalizedNewAddress !== undefined) {
+      payload.deliveryAddress = normalizedNewAddress;
+    }
+
+    const addressChanged =
+      Boolean(normalizedNewAddress) &&
+      normalizedNewAddress !== (order.deliveryAddress || '').trim();
+    const coordsProvided =
+      payload.latitude !== undefined &&
+      payload.latitude !== null &&
+      payload.longitude !== undefined &&
+      payload.longitude !== null;
     const coordsCleared = payload.latitude === null && payload.longitude === null;
-    if (coordsCleared && (payload.deliveryAddress || order.deliveryAddress)) {
-      const targetAddress = payload.deliveryAddress || order.deliveryAddress;
+
+    if (
+      (coordsCleared && (normalizedNewAddress || order.deliveryAddress)) ||
+      (addressChanged && !coordsProvided)
+    ) {
+      const targetAddress = normalizedNewAddress || order.deliveryAddress;
       const geo = await geocodingService.geocodeAddress(targetAddress);
       payload.latitude = geo.latitude;
       payload.longitude = geo.longitude;

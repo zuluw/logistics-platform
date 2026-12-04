@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken';
 import app from '../src/app.js';
 import { prisma } from '../src/config/prisma.js';
 import { env } from '../src/config/env.js';
+import { geocodingService } from '../src/services/geocoding.service.js';
 
 describe('Orders Module API', () => {
   const dispatcherToken = jwt.sign(
@@ -175,5 +176,115 @@ describe('Orders Module API', () => {
     expect(res.body.success).toBe(true);
     expect(res.body.data.id).toBeDefined();
     expect(res.body.data.status).toBe('PENDING');
+  });
+
+  it('PATCH /api/orders/:id re-geocodes coordinates when deliveryAddress changes without explicit coords', async () => {
+    const orderId = '123e4567-e89b-12d3-a456-426614174005';
+
+    vi.spyOn(prisma.order, 'findUnique').mockResolvedValue({
+      id: orderId,
+      customerName: 'Smirnov Retail',
+      customerPhone: '+375292220022',
+      deliveryAddress: 'Minsk, Nemiga St 5',
+      latitude: 53.9031,
+      longitude: 27.5518,
+      weightKg: 280,
+      volumeM3: 1.8,
+      status: 'PENDING',
+      routePoint: null,
+    });
+
+    const geocodeSpy = vi.spyOn(geocodingService, 'geocodeAddress').mockResolvedValue({
+      latitude: 53.9075,
+      longitude: 27.5892,
+      resolvedAddress: 'Kozlova St 8, Minsk',
+    });
+
+    const updateSpy = vi.spyOn(prisma.order, 'update').mockResolvedValue({
+      id: orderId,
+      customerName: 'Smirnov Retail',
+      customerPhone: '+375292220022',
+      deliveryAddress: 'Minsk, Kozlova St 8',
+      latitude: 53.9075,
+      longitude: 27.5892,
+      weightKg: 280,
+      volumeM3: 1.8,
+      status: 'PENDING',
+    });
+
+    const res = await request(app)
+      .patch(`/api/orders/${orderId}`)
+      .set('Authorization', `Bearer ${dispatcherToken}`)
+      .send({
+        deliveryAddress: 'Minsk, Kozlova St 8',
+      });
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(geocodeSpy).toHaveBeenCalledWith('Minsk, Kozlova St 8');
+    expect(updateSpy).toHaveBeenCalledWith({
+      where: { id: orderId },
+      data: expect.objectContaining({
+        deliveryAddress: 'Minsk, Kozlova St 8',
+        latitude: 53.9075,
+        longitude: 27.5892,
+      }),
+    });
+  });
+
+  it('PATCH /api/orders/:id re-geocodes coordinates when latitude and longitude are cleared to null', async () => {
+    const orderId = '123e4567-e89b-12d3-a456-426614174006';
+
+    vi.spyOn(prisma.order, 'findUnique').mockResolvedValue({
+      id: orderId,
+      customerName: 'Smirnov Retail',
+      customerPhone: '+375292220022',
+      deliveryAddress: 'Minsk, Nemiga St 5',
+      latitude: 53.9031,
+      longitude: 27.5518,
+      weightKg: 280,
+      volumeM3: 1.8,
+      status: 'PENDING',
+      routePoint: null,
+    });
+
+    const geocodeSpy = vi.spyOn(geocodingService, 'geocodeAddress').mockResolvedValue({
+      latitude: 53.8765,
+      longitude: 27.5684,
+      resolvedAddress: 'Mayakovskogo St 15, Minsk',
+    });
+
+    const updateSpy = vi.spyOn(prisma.order, 'update').mockResolvedValue({
+      id: orderId,
+      customerName: 'Smirnov Retail',
+      customerPhone: '+375292220022',
+      deliveryAddress: 'Minsk, Mayakovskogo St 15',
+      latitude: 53.8765,
+      longitude: 27.5684,
+      weightKg: 280,
+      volumeM3: 1.8,
+      status: 'PENDING',
+    });
+
+    const res = await request(app)
+      .patch(`/api/orders/${orderId}`)
+      .set('Authorization', `Bearer ${dispatcherToken}`)
+      .send({
+        deliveryAddress: 'Minsk, Mayakovskogo St 15',
+        latitude: null,
+        longitude: null,
+      });
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(geocodeSpy).toHaveBeenCalledWith('Minsk, Mayakovskogo St 15');
+    expect(updateSpy).toHaveBeenCalledWith({
+      where: { id: orderId },
+      data: expect.objectContaining({
+        deliveryAddress: 'Minsk, Mayakovskogo St 15',
+        latitude: 53.8765,
+        longitude: 27.5684,
+      }),
+    });
   });
 });
