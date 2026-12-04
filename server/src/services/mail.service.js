@@ -58,11 +58,14 @@ class MailService {
   }
 
   getFromAddress() {
-    if (env.SMTP_FROM) {
+    if (env.SMTP_FROM && env.SMTP_FROM.includes('@')) {
       return env.SMTP_FROM;
     }
     if (env.SMTP_USER) {
-      return `"Logistics Platform" <${env.SMTP_USER}>`;
+      const displayName = env.SMTP_FROM
+        ? env.SMTP_FROM.replace(/"/g, '').trim()
+        : 'Logistics Platform';
+      return `"${displayName}" <${env.SMTP_USER}>`;
     }
     return '"Logistics Platform" <no-reply@logistics.platform>';
   }
