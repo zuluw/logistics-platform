@@ -1,6 +1,20 @@
 import { useState, useEffect } from 'react';
 import { Button } from '../../components/index.js';
-import { Route, Navigation, Clock, AlertTriangle, CheckCircle, RotateCcw, User, Printer, Calendar, Layers } from 'lucide-react';
+import {
+  Route,
+  Navigation,
+  Clock,
+  AlertTriangle,
+  CheckCircle,
+  RotateCcw,
+  User,
+  Printer,
+  Calendar,
+  Layers,
+  ArrowUp,
+  ArrowDown,
+  Edit2,
+} from 'lucide-react';
 import { apiClient } from '../../api/client.js';
 import { printWaybill } from '../../utils/printWaybill.js';
 
@@ -29,7 +43,9 @@ export function RouteControlPanel({
   onAutoDistribute,
   onConfirmFleetPlan,
   onClearFleetPreview,
+  onReorderPreviewStop,
   onCreateRoute,
+  onEditRoute,
   onCancelRoute,
   onClearPreview,
 }) {
@@ -558,10 +574,13 @@ export function RouteControlPanel({
             </div>
 
             <div className="space-y-1.5">
-              <div className="text-xs font-semibold text-slate-700">
-                Optimized Waypoints Sequence ({previewRoute.orderedOrders?.length || 0} stops):
+              <div className="flex items-center justify-between text-xs font-semibold text-slate-700">
+                <span>Waypoints Sequence ({previewRoute.orderedOrders?.length || 0} stops):</span>
+                {previewRoute.orderedOrders?.length > 1 && (
+                  <span className="text-[10px] font-normal text-slate-500">Manual order</span>
+                )}
               </div>
-              <div className="max-h-48 overflow-y-auto divide-y divide-indigo-100/60 rounded-lg bg-white border border-indigo-100 p-2 text-xs">
+              <div className="max-h-52 overflow-y-auto divide-y divide-indigo-100/60 rounded-lg bg-white border border-indigo-100 p-2 text-xs">
                 {previewRoute.orderedOrders?.map((order, idx) => (
                   <div key={order.id} className="py-1.5 flex items-start gap-2">
                     <span className="flex items-center justify-center w-5 h-5 rounded-full bg-indigo-600 text-white text-[10px] font-bold shrink-0 mt-0.5">
@@ -583,6 +602,28 @@ export function RouteControlPanel({
                         </p>
                       )}
                     </div>
+                    {onReorderPreviewStop && previewRoute.orderedOrders.length > 1 && (
+                      <div className="flex flex-col gap-0.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={idx === 0 || isCalculating}
+                          onClick={() => onReorderPreviewStop(idx, idx - 1)}
+                          title="Move up"
+                          className="p-0.5 rounded hover:bg-slate-100 text-slate-500 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                        >
+                          <ArrowUp className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === previewRoute.orderedOrders.length - 1 || isCalculating}
+                          onClick={() => onReorderPreviewStop(idx, idx + 1)}
+                          title="Move down"
+                          className="p-0.5 rounded hover:bg-slate-100 text-slate-500 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                        >
+                          <ArrowDown className="h-3 w-3" />
+                        </button>
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -624,7 +665,7 @@ export function RouteControlPanel({
               <Button
                 variant="primary"
                 className="flex-1 gap-1.5 text-xs bg-emerald-600 hover:bg-emerald-700 focus:ring-emerald-500"
-                disabled={!canCreate}
+                disabled={!canCreate || isCalculating}
                 isLoading={isCreating}
                 onClick={() => onCreateRoute(effectiveDriverId)}
               >
@@ -709,7 +750,7 @@ export function RouteControlPanel({
                         </div>
                       </div>
                     ) : (
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <Button
                           type="button"
                           variant="outline"
@@ -719,8 +760,22 @@ export function RouteControlPanel({
                           title="Print Waybill (PDF)"
                         >
                           <Printer className="h-3.5 w-3.5 text-slate-500" />
-                          <span>Print Waybill</span>
+                          <span>Waybill</span>
                         </Button>
+
+                        {onEditRoute && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="gap-1.5 text-xs border-indigo-200 text-indigo-700 hover:bg-indigo-50 bg-white"
+                            onClick={() => onEditRoute(route)}
+                            title="Manually Adjust Route Plan"
+                          >
+                            <Edit2 className="h-3.5 w-3.5" />
+                            <span>Edit</span>
+                          </Button>
+                        )}
 
                         {onCancelRoute && (
                           <Button
@@ -733,7 +788,7 @@ export function RouteControlPanel({
                             title="Cancel and Reset Route"
                           >
                             <RotateCcw className="h-3.5 w-3.5" />
-                            <span>Reset Route</span>
+                            <span>Reset</span>
                           </Button>
                         )}
                       </div>

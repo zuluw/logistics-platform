@@ -248,6 +248,74 @@ describe('Routes Module API', () => {
     expect(res.body.data.orderedOrders[1].estimatedArrivalTime).toBe('11:00');
   });
 
+  it('POST /api/routes/calculate preserves manual orderIds sequence when preserveOrder is true', async () => {
+    const vehicleId = '123e4567-e89b-12d3-a456-426614174010';
+    const orderA = '123e4567-e89b-12d3-a456-426614174021';
+    const orderB = '123e4567-e89b-12d3-a456-426614174022';
+
+    vi.spyOn(prisma.vehicle, 'findUnique').mockResolvedValue({
+      id: vehicleId,
+      brand: 'Ford Transit',
+      licensePlate: '5678-BX-7',
+      capacityKg: 1200,
+      volumeM3: 9.5,
+      status: 'AVAILABLE',
+    });
+
+    vi.spyOn(prisma.order, 'findMany').mockResolvedValue([
+      {
+        id: orderB,
+        customerName: 'Order B',
+        deliveryAddress: 'Minsk, Kozlova St 8',
+        latitude: 53.9075,
+        longitude: 27.5892,
+        weightKg: 120,
+        volumeM3: 1.2,
+        deliveryDate: new Date('2026-12-05T00:00:00.000Z'),
+        status: 'PENDING',
+      },
+      {
+        id: orderA,
+        customerName: 'Order A',
+        deliveryAddress: 'Minsk, Nemiga St 5',
+        latitude: 53.9031,
+        longitude: 27.5518,
+        weightKg: 100,
+        volumeM3: 1.0,
+        deliveryDate: new Date('2026-12-05T00:00:00.000Z'),
+        status: 'PENDING',
+      },
+    ]);
+
+    const optimizeSpy = vi.spyOn(osrmService, 'optimizeTrip');
+    const fixedSpy = vi.spyOn(osrmService, 'calculateFixedRoute').mockResolvedValueOnce({
+      distanceKm: 6.2,
+      durationMin: 16,
+      geometry: '{"type":"LineString","coordinates":[]}',
+      steps: [],
+      legDurationsSec: [420, 540],
+      waypointsOrder: [0, 1, 2],
+    });
+
+    const res = await request(app)
+      .post('/api/routes/calculate')
+      .set('Authorization', `Bearer ${dispatcherToken}`)
+      .send({
+        vehicleId,
+        orderIds: [orderA, orderB],
+        routeDate: '2026-12-05',
+        departureTime: '09:00',
+        preserveOrder: true,
+      });
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(optimizeSpy).not.toHaveBeenCalled();
+    expect(fixedSpy).toHaveBeenCalledTimes(1);
+    expect(res.body.data.preserveOrder).toBe(true);
+    expect(res.body.data.orderedOrders.map((o) => o.id)).toEqual([orderA, orderB]);
+  });
+
   it('POST /api/routes/calculate returns 400 when delivery time window cannot be met', async () => {
     const vehicleId = '123e4567-e89b-12d3-a456-426614174010';
     const orderId = '123e4567-e89b-12d3-a456-426614174020';
@@ -504,6 +572,160 @@ describe('Routes Module API', () => {
     expect(res.body.data.plans[1].vehicle.id).toBe(vehicle2Id);
     expect(res.body.data.plans[1].orderedOrders.map((o) => o.id)).toEqual([order2]);
     expect(res.body.data.unassignedOrders).toHaveLength(0);
+  });
+
+  it('PATCH /api/routes/:id updates vehicle, adds order, and reorders stops on an active route', async () => {
+    const routeId = '123e4567-e89b-12d3-a456-426614174030';
+    const oldVehicleId = '123e4567-e89b-12d3-a456-426614174010';
+    const newVehicleId = '123e4567-e89b-12d3-a456-426614174099';
+    const order1 = '123e4567-e89b-12d3-a456-426614174021';
+    const order2 = '123e4567-e89b-12d3-a456-426614174022';
+
+    const order1Obj = {
+      id: order1,
+      customerName: 'Order One',
+      deliveryAddress: 'Minsk, Nemiga St 5',
+      latitude: 53.9031,
+      longitude: 27.5518,
+      weightKg: 200,
+      volumeM3: 1.5,
+      deliveryDate: new Date('2026-12-05T00:00:00.000Z'),
+      status: 'ASSIGNED',
+    };
+
+    const order2Obj = {
+      id: order2,
+      customerName: 'Order Two',
+      deliveryAddress: 'Minsk, Kozlova St 8',
+      latitude: 53.9075,
+      longitude: 27.5892,
+      weightKg: 300,
+      volumeM3: 2.0,
+      deliveryDate: new Date('2026-12-05T00:00:00.000Z'),
+      status: 'PENDING',
+    };
+
+    vi.spyOn(prisma.route, 'findUnique')
+      .mockResolvedValueOnce({
+        id: routeId,
+        status: 'ACTIVE',
+        routeDate: new Date('2026-12-05T09:00:00.000Z'),
+        vehicleId: oldVehicleId,
+        driverId,
+        vehicle: {
+          id: oldVehicleId,
+          brand: 'Ford Transit',
+          licensePlate: '5678-BX-7',
+          capacityKg: 1200,
+          volumeM3: 9.5,
+        },
+        routePoints: [
+          {
+            id: '123e4567-e89b-12d3-a456-426614174040',
+            orderId: order1,
+            stopSequence: 1,
+            actualArrival: null,
+            order: order1Obj,
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        id: routeId,
+        status: 'ACTIVE',
+        routeDate: new Date('2026-12-05T09:00:00.000Z'),
+        vehicleId: newVehicleId,
+        driverId,
+        totalDistanceKm: 8.1,
+        totalDurationMin: 20,
+        polylineGeometry: '{"type":"LineString","coordinates":[]}',
+        vehicle: {
+          id: newVehicleId,
+          brand: 'Volkswagen Crafter',
+          licensePlate: '9012-CX-7',
+          capacityKg: 2000,
+          volumeM3: 15.0,
+        },
+        driver: {
+          id: driverId,
+          fullName: 'Ivan Ivanov',
+          email: 'driver@logistics.by',
+          phone: '+375293000003',
+        },
+        dispatcher: {
+          id: '123e4567-e89b-12d3-a456-426614174090',
+          fullName: 'Elena Smirnova',
+          email: 'dispatcher@logistics.by',
+        },
+        routePoints: [
+          {
+            id: 'pt-1',
+            orderId: order2,
+            stopSequence: 1,
+            order: { ...order2Obj, status: 'ASSIGNED' },
+          },
+          {
+            id: 'pt-2',
+            orderId: order1,
+            stopSequence: 2,
+            order: order1Obj,
+          },
+        ],
+      });
+
+    vi.spyOn(prisma.vehicle, 'findUnique').mockResolvedValue({
+      id: newVehicleId,
+      brand: 'Volkswagen Crafter',
+      licensePlate: '9012-CX-7',
+      capacityKg: 2000,
+      volumeM3: 15.0,
+      status: 'AVAILABLE',
+    });
+
+    vi.spyOn(prisma.order, 'findMany').mockResolvedValue([order1Obj, order2Obj]);
+
+    vi.spyOn(osrmService, 'calculateFixedRoute').mockResolvedValueOnce({
+      distanceKm: 8.1,
+      durationMin: 20,
+      geometry: '{"type":"LineString","coordinates":[]}',
+      steps: [],
+      legDurationsSec: [600, 600],
+      waypointsOrder: [0, 1, 2],
+    });
+
+    const routePointCreateManyMock = vi.fn();
+
+    vi.spyOn(prisma, '$transaction').mockImplementation(async (callback) => {
+      return callback({
+        route: {
+          findFirst: vi.fn().mockResolvedValue(null),
+          update: vi.fn(),
+        },
+        vehicle: { update: vi.fn() },
+        order: { updateMany: vi.fn() },
+        routePoint: {
+          deleteMany: vi.fn(),
+          createMany: routePointCreateManyMock,
+        },
+      });
+    });
+
+    const res = await request(app)
+      .patch(`/api/routes/${routeId}`)
+      .set('Authorization', `Bearer ${dispatcherToken}`)
+      .send({
+        vehicleId: newVehicleId,
+        orderIds: [order2, order1],
+      });
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.data.vehicleId).toBe(newVehicleId);
+    expect(routePointCreateManyMock).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({ routeId, orderId: order2, stopSequence: 1 }),
+        expect.objectContaining({ routeId, orderId: order1, stopSequence: 2 }),
+      ],
+    });
   });
 
   it('GET /api/routes/my returns 200 and active route for authenticated driver', async () => {

@@ -4,6 +4,11 @@ import { osrmService } from '../../services/osrm.service.js';
 import { socketService } from '../../services/socket.service.js';
 import { mailService } from '../../services/mail.service.js';
 
+const DEFAULT_WAREHOUSE_COORDS = {
+  latitude: 53.8961,
+  longitude: 27.5503,
+};
+
 const ROUTE_INCLUDE = {
   vehicle: true,
   driver: { select: { id: true, fullName: true, email: true, phone: true } },
@@ -64,7 +69,14 @@ function toDateOnlyString(value) {
   return parsed.toISOString().slice(0, 10);
 }
 
-function evaluateSchedule(orderedOrders, legDurationsSec, totalDurationMin, departureMin, dateStr) {
+function evaluateSchedule(
+  orderedOrders,
+  legDurationsSec,
+  totalDurationMin,
+  departureMin,
+  dateStr,
+  skipDeliveredCheck = false,
+) {
   let currentMin = departureMin;
   let hasViolation = false;
   let firstViolation = null;
@@ -86,7 +98,8 @@ function evaluateSchedule(orderedOrders, legDurationsSec, totalDurationMin, depa
     const effectiveArrivalMin =
       startMin !== null && rawArrivalMin < startMin ? startMin : rawArrivalMin;
 
-    const isLate = endMin !== null && effectiveArrivalMin > endMin;
+    const shouldCheckWindow = !(skipDeliveredCheck && order.status === 'DELIVERED');
+    const isLate = shouldCheckWindow && endMin !== null && effectiveArrivalMin > endMin;
     if (isLate && !hasViolation) {
       hasViolation = true;
       firstViolation = {
@@ -127,13 +140,16 @@ async function resolveAndValidate(vehicleId, orderIds, routeDate) {
     throw ApiError.badRequest('One or more orders were not found');
   }
 
-  const nonPending = orders.filter((o) => o.status !== 'PENDING');
+  const orderById = new Map(orders.map((o) => [o.id, o]));
+  const orderedInputOrders = orderIds.map((id) => orderById.get(id));
+
+  const nonPending = orderedInputOrders.filter((o) => o.status !== 'PENDING');
   if (nonPending.length > 0) {
     throw ApiError.badRequest('All orders must have PENDING status');
   }
 
   const explicitRouteDateStr = routeDate ? toDateOnlyString(routeDate) : null;
-  const orderDates = orders
+  const orderDates = orderedInputOrders
     .map((o) => toDateOnlyString(o.deliveryDate))
     .filter(Boolean);
   const distinctOrderDates = [...new Set(orderDates)];
@@ -148,7 +164,7 @@ async function resolveAndValidate(vehicleId, orderIds, routeDate) {
     explicitRouteDateStr || distinctOrderDates[0] || new Date().toISOString().slice(0, 10);
 
   if (explicitRouteDateStr) {
-    const mismatchedOrder = orders.find((o) => {
+    const mismatchedOrder = orderedInputOrders.find((o) => {
       const orderDateStr = toDateOnlyString(o.deliveryDate);
       return orderDateStr && orderDateStr !== explicitRouteDateStr;
     });
@@ -161,21 +177,21 @@ async function resolveAndValidate(vehicleId, orderIds, routeDate) {
     }
   }
 
-  const totalWeight = orders.reduce((sum, o) => sum + o.weightKg, 0);
+  const totalWeight = orderedInputOrders.reduce((sum, o) => sum + o.weightKg, 0);
   if (totalWeight > vehicle.capacityKg) {
     throw ApiError.badRequest(
       `Total order weight (${totalWeight.toFixed(2)} kg) exceeds vehicle capacity (${vehicle.capacityKg} kg)`,
     );
   }
 
-  const totalVolume = orders.reduce((sum, o) => sum + o.volumeM3, 0);
+  const totalVolume = orderedInputOrders.reduce((sum, o) => sum + o.volumeM3, 0);
   if (totalVolume > vehicle.volumeM3) {
     throw ApiError.badRequest(
       `Total order volume (${totalVolume.toFixed(2)} m3) exceeds vehicle volume capacity (${vehicle.volumeM3} m3)`,
     );
   }
 
-  return { vehicle, orders, effectiveRouteDateStr };
+  return { vehicle, orders: orderedInputOrders, effectiveRouteDateStr };
 }
 
 function buildCoordinates(warehouseCoords, orders) {
@@ -207,8 +223,45 @@ function sortOrdersByTimeWindows(orders) {
   });
 }
 
-async function planRouteWithTimeWindows(orders, warehouseCoords, routeDateStr, departureTime) {
+async function planRouteWithTimeWindows(
+  orders,
+  warehouseCoords,
+  routeDateStr,
+  departureTime,
+  preserveOrder = false,
+  skipDeliveredCheck = false,
+) {
   const departureMin = parseTimeToMinutes(departureTime) ?? 540;
+
+  if (preserveOrder) {
+    const fixedCoords = buildCoordinates(warehouseCoords, orders);
+    const fixedOsrm = await osrmService.calculateFixedRoute(fixedCoords);
+    const fixedEval = evaluateSchedule(
+      orders,
+      fixedOsrm.legDurationsSec,
+      fixedOsrm.durationMin,
+      departureMin,
+      routeDateStr,
+      skipDeliveredCheck,
+    );
+
+    if (fixedEval.hasViolation) {
+      const vOrder = fixedEval.firstViolation.order;
+      const windowLabel = `${vOrder.timeWindowStart || '00:00'}-${vOrder.timeWindowEnd}`;
+      const err = ApiError.badRequest(
+        `Cannot meet delivery time window for ${vOrder.customerName} (${windowLabel}, estimated arrival ${fixedEval.firstViolation.arrivalTime})`,
+      );
+      err.violatingOrderId = vOrder.id;
+      throw err;
+    }
+
+    return {
+      osrmResult: fixedOsrm,
+      orderedOrders: orders,
+      schedule: fixedEval.schedule,
+    };
+  }
+
   const coordinates = buildCoordinates(warehouseCoords, orders);
   const osrmTrip = await osrmService.optimizeTrip(coordinates);
   const orderedOrders = applyWaypointOrder(orders, osrmTrip.waypointsOrder);
@@ -218,6 +271,7 @@ async function planRouteWithTimeWindows(orders, warehouseCoords, routeDateStr, d
     osrmTrip.durationMin,
     departureMin,
     routeDateStr,
+    skipDeliveredCheck,
   );
 
   if (!eval1.hasViolation) {
@@ -237,6 +291,7 @@ async function planRouteWithTimeWindows(orders, warehouseCoords, routeDateStr, d
     fixedOsrm.durationMin,
     departureMin,
     routeDateStr,
+    skipDeliveredCheck,
   );
 
   if (eval2.hasViolation) {
@@ -314,7 +369,14 @@ function partitionOrdersByDateAndDeparture(orders, routeDateStr, departureMin) {
 }
 
 export class RoutesService {
-  async calculateRoute({ vehicleId, orderIds, routeDate, departureTime = '09:00', warehouseCoords }) {
+  async calculateRoute({
+    vehicleId,
+    orderIds,
+    routeDate,
+    departureTime = '09:00',
+    preserveOrder = false,
+    warehouseCoords = DEFAULT_WAREHOUSE_COORDS,
+  }) {
     const { vehicle, orders, effectiveRouteDateStr } = await resolveAndValidate(
       vehicleId,
       orderIds,
@@ -326,12 +388,14 @@ export class RoutesService {
       warehouseCoords,
       effectiveRouteDateStr,
       departureTime,
+      preserveOrder,
     );
 
     return {
       vehicle,
       routeDate: effectiveRouteDateStr,
       departureTime,
+      preserveOrder,
       distanceKm: osrmResult.distanceKm,
       durationMin: osrmResult.durationMin,
       geometry: osrmResult.geometry,
@@ -344,7 +408,12 @@ export class RoutesService {
     };
   }
 
-  async autoAllocateRoute({ vehicleId, routeDate, departureTime = '09:00', warehouseCoords }) {
+  async autoAllocateRoute({
+    vehicleId,
+    routeDate,
+    departureTime = '09:00',
+    warehouseCoords = DEFAULT_WAREHOUSE_COORDS,
+  }) {
     const vehicle = await prisma.vehicle.findUnique({
       where: { id: vehicleId },
       include: {
@@ -416,6 +485,7 @@ export class RoutesService {
       vehicle,
       routeDate: effectiveRouteDateStr,
       departureTime,
+      preserveOrder: false,
       distanceKm: plan.osrmResult.distanceKm,
       durationMin: plan.osrmResult.durationMin,
       geometry: plan.osrmResult.geometry,
@@ -430,7 +500,11 @@ export class RoutesService {
     };
   }
 
-  async autoDistributeFleet({ routeDate, departureTime = '09:00', warehouseCoords }) {
+  async autoDistributeFleet({
+    routeDate,
+    departureTime = '09:00',
+    warehouseCoords = DEFAULT_WAREHOUSE_COORDS,
+  }) {
     const availableVehicles = await prisma.vehicle.findMany({
       where: {
         status: 'AVAILABLE',
@@ -541,7 +615,15 @@ export class RoutesService {
 
   async createRoute(
     dispatcherId,
-    { vehicleId, driverId, routeDate, departureTime = '09:00', orderIds, warehouseCoords },
+    {
+      vehicleId,
+      driverId,
+      routeDate,
+      departureTime = '09:00',
+      preserveOrder = false,
+      orderIds,
+      warehouseCoords = DEFAULT_WAREHOUSE_COORDS,
+    },
   ) {
     const { orders, effectiveRouteDateStr } = await resolveAndValidate(
       vehicleId,
@@ -559,6 +641,7 @@ export class RoutesService {
       warehouseCoords,
       effectiveRouteDateStr,
       departureTime,
+      preserveOrder,
     );
 
     const geomObj = typeof osrmResult.geometry === 'string'
@@ -617,6 +700,216 @@ export class RoutesService {
 
     socketService.emitToDriver(driverId, 'route:assigned', enrichedRoute);
     socketService.emitToDispatchers('route:created', enrichedRoute);
+
+    return enrichedRoute;
+  }
+
+  async updateRoute(
+    routeId,
+    { vehicleId, driverId, orderIds, warehouseCoords = DEFAULT_WAREHOUSE_COORDS },
+  ) {
+    const existingRoute = await prisma.route.findUnique({
+      where: { id: routeId },
+      include: ROUTE_INCLUDE,
+    });
+
+    if (!existingRoute) {
+      throw ApiError.notFound('Route not found');
+    }
+
+    if (existingRoute.status === 'COMPLETED') {
+      throw ApiError.badRequest('Completed route cannot be modified');
+    }
+
+    const targetVehicleId = vehicleId || existingRoute.vehicleId;
+    const targetDriverId = driverId || existingRoute.driverId;
+
+    let targetVehicle = existingRoute.vehicle;
+    if (targetVehicleId !== existingRoute.vehicleId) {
+      targetVehicle = await prisma.vehicle.findUnique({ where: { id: targetVehicleId } });
+      if (!targetVehicle) {
+        throw ApiError.notFound('Vehicle not found');
+      }
+      if (targetVehicle.status !== 'AVAILABLE') {
+        throw ApiError.badRequest('New vehicle is not available');
+      }
+    }
+
+    if (targetDriverId !== existingRoute.driverId) {
+      const driver = await prisma.user.findUnique({ where: { id: targetDriverId } });
+      if (!driver || driver.role !== 'DRIVER') {
+        throw ApiError.badRequest('Driver not found or user does not have the DRIVER role');
+      }
+    }
+
+    const existingPoints = existingRoute.routePoints || [];
+    const existingOrderIds = existingPoints.map((p) => p.orderId);
+    const existingActualArrivals = new Map(
+      existingPoints.map((p) => [p.orderId, p.actualArrival || null]),
+    );
+    const deliveredOrderIds = existingPoints
+      .filter((p) => p.order?.status === 'DELIVERED')
+      .map((p) => p.orderId);
+
+    const effectiveRouteDateStr =
+      toDateOnlyString(existingRoute.routeDate) || new Date().toISOString().slice(0, 10);
+    const parsedDepartureTime = existingRoute.routeDate
+      ? new Date(existingRoute.routeDate).toISOString().slice(11, 16)
+      : '09:00';
+    const departureTime = /^([01]\d|2[0-3]):[0-5]\d$/.test(parsedDepartureTime)
+      ? parsedDepartureTime
+      : '09:00';
+
+    let finalOrders = existingPoints.map((p) => p.order).filter(Boolean);
+    let addedOrderIds = [];
+    let removedOrderIds = [];
+
+    if (orderIds) {
+      const missingDelivered = deliveredOrderIds.filter((id) => !orderIds.includes(id));
+      if (missingDelivered.length > 0) {
+        throw ApiError.badRequest('Already delivered orders cannot be removed from the route');
+      }
+
+      const requestedOrders = await prisma.order.findMany({
+        where: { id: { in: orderIds } },
+      });
+
+      if (requestedOrders.length !== orderIds.length) {
+        throw ApiError.badRequest('One or more orders were not found');
+      }
+
+      const requestedById = new Map(requestedOrders.map((o) => [o.id, o]));
+      finalOrders = orderIds.map((id) => requestedById.get(id));
+
+      addedOrderIds = orderIds.filter((id) => !existingOrderIds.includes(id));
+      removedOrderIds = existingOrderIds.filter((id) => !orderIds.includes(id));
+
+      for (const addedId of addedOrderIds) {
+        const addedOrder = requestedById.get(addedId);
+        if (!addedOrder || addedOrder.status !== 'PENDING') {
+          throw ApiError.badRequest('Newly added orders must have PENDING status');
+        }
+        const addedDateStr = toDateOnlyString(addedOrder.deliveryDate);
+        if (addedDateStr && addedDateStr !== effectiveRouteDateStr) {
+          throw ApiError.badRequest(
+            `Order for ${addedOrder.customerName} is scheduled for ${addedDateStr}, which does not match route date ${effectiveRouteDateStr}`,
+          );
+        }
+      }
+    }
+
+    const totalWeight = finalOrders.reduce((sum, o) => sum + (o.weightKg || 0), 0);
+    if (typeof targetVehicle?.capacityKg === 'number' && totalWeight > targetVehicle.capacityKg) {
+      throw ApiError.badRequest(
+        `Total route weight (${totalWeight.toFixed(2)} kg) exceeds vehicle capacity (${targetVehicle.capacityKg} kg)`,
+      );
+    }
+
+    const totalVolume = finalOrders.reduce((sum, o) => sum + (o.volumeM3 || 0), 0);
+    if (typeof targetVehicle?.volumeM3 === 'number' && totalVolume > targetVehicle.volumeM3) {
+      throw ApiError.badRequest(
+        `Total route volume (${totalVolume.toFixed(2)} m3) exceeds vehicle volume capacity (${targetVehicle.volumeM3} m3)`,
+      );
+    }
+
+    const { osrmResult, orderedOrders, schedule } = await planRouteWithTimeWindows(
+      finalOrders,
+      warehouseCoords,
+      effectiveRouteDateStr,
+      departureTime,
+      true,
+      true,
+    );
+
+    const geomObj = typeof osrmResult.geometry === 'string'
+      ? JSON.parse(osrmResult.geometry)
+      : osrmResult.geometry;
+
+    const polylineGeometry = JSON.stringify({
+      ...geomObj,
+      steps: osrmResult.steps || [],
+    });
+
+    await prisma.$transaction(async (tx) => {
+      if (targetVehicleId !== existingRoute.vehicleId) {
+        if (existingRoute.vehicleId) {
+          const otherActiveRoute = await tx.route.findFirst({
+            where: {
+              vehicleId: existingRoute.vehicleId,
+              status: 'ACTIVE',
+              NOT: { id: routeId },
+            },
+          });
+
+          if (!otherActiveRoute) {
+            await tx.vehicle.update({
+              where: { id: existingRoute.vehicleId },
+              data: { status: 'AVAILABLE' },
+            });
+          }
+        }
+
+        await tx.vehicle.update({
+          where: { id: targetVehicleId },
+          data: { status: 'IN_TRANSIT' },
+        });
+      }
+
+      if (removedOrderIds.length > 0) {
+        await tx.order.updateMany({
+          where: { id: { in: removedOrderIds } },
+          data: { status: 'PENDING' },
+        });
+      }
+
+      if (addedOrderIds.length > 0) {
+        await tx.order.updateMany({
+          where: { id: { in: addedOrderIds } },
+          data: { status: 'ASSIGNED' },
+        });
+      }
+
+      await tx.routePoint.deleteMany({
+        where: { routeId },
+      });
+
+      await tx.routePoint.createMany({
+        data: orderedOrders.map((order, index) => ({
+          routeId,
+          orderId: order.id,
+          stopSequence: index + 1,
+          estimatedArrival: schedule[index]?.estimatedArrival || null,
+          actualArrival: existingActualArrivals.get(order.id) || null,
+        })),
+      });
+
+      await tx.route.update({
+        where: { id: routeId },
+        data: {
+          vehicleId: targetVehicleId,
+          driverId: targetDriverId,
+          totalDistanceKm: osrmResult.distanceKm,
+          totalDurationMin: osrmResult.durationMin,
+          polylineGeometry,
+        },
+      });
+    });
+
+    const updatedRoute = await prisma.route.findUnique({
+      where: { id: routeId },
+      include: ROUTE_INCLUDE,
+    });
+
+    const enrichedRoute = attachSteps(updatedRoute);
+
+    if (targetDriverId !== existingRoute.driverId) {
+      socketService.emitToDriver(existingRoute.driverId, 'route:cancelled', { routeId });
+      socketService.emitToDriver(targetDriverId, 'route:assigned', enrichedRoute);
+    } else {
+      socketService.emitToDriver(targetDriverId, 'route:assigned', enrichedRoute);
+    }
+
+    socketService.emitToDispatchers('route:updated', enrichedRoute);
 
     return enrichedRoute;
   }

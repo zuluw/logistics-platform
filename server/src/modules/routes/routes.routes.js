@@ -3,6 +3,7 @@ import { routesController } from './routes.controller.js';
 import {
   calculateRouteSchema,
   createRouteSchema,
+  updateRouteSchema,
   autoAllocateSchema,
   autoDistributeSchema,
   updatePointStatusSchema,
@@ -27,6 +28,8 @@ router.post('/', roleGuard('DISPATCHER', 'ADMIN'), validate(createRouteSchema), 
 router.get('/', roleGuard('DISPATCHER', 'ADMIN'), validateQuery(queryRouteSchema), routesController.getRoutes);
 
 router.get('/my', roleGuard('DRIVER'), routesController.getMyRoute);
+
+router.patch('/:id', roleGuard('DISPATCHER', 'ADMIN'), validate(updateRouteSchema), routesController.updateRoute);
 
 router.patch('/:id/points/:pointId', roleGuard('DRIVER', 'DISPATCHER'), validate(updatePointStatusSchema), routesController.updatePointStatus);
 

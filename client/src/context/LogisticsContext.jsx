@@ -106,6 +106,19 @@ export function LogisticsProvider({ children }) {
       setActiveRoute(assignedRoute);
     };
 
+    const handleRouteUpdated = (updatedRoute) => {
+      setRoutes((prev) =>
+        prev.map((r) => (r.id === updatedRoute.id ? updatedRoute : r))
+      );
+      setActiveRoute((prev) =>
+        prev && prev.id === updatedRoute.id ? updatedRoute : prev
+      );
+      if (isDispatcher) {
+        fetchOrders();
+        fetchVehicles();
+      }
+    };
+
     const handleRouteCancelled = ({ routeId }) => {
       setRoutes((prev) => prev.filter((r) => r.id !== routeId));
       setActiveRoute((prev) => (prev && prev.id === routeId ? null : prev));
@@ -196,6 +209,7 @@ export function LogisticsProvider({ children }) {
 
     socket.on('route:created', handleRouteCreated);
     socket.on('route:assigned', handleRouteAssigned);
+    socket.on('route:updated', handleRouteUpdated);
     socket.on('route:cancelled', handleRouteCancelled);
     socket.on('route:vehicle_updated', handleRouteVehicleUpdated);
     socket.on('order:status_changed', handleOrderStatusChanged);
@@ -203,6 +217,7 @@ export function LogisticsProvider({ children }) {
     return () => {
       socket.off('route:created', handleRouteCreated);
       socket.off('route:assigned', handleRouteAssigned);
+      socket.off('route:updated', handleRouteUpdated);
       socket.off('route:cancelled', handleRouteCancelled);
       socket.off('route:vehicle_updated', handleRouteVehicleUpdated);
       socket.off('order:status_changed', handleOrderStatusChanged);
@@ -261,6 +276,16 @@ export function LogisticsProvider({ children }) {
     return route;
   }, []);
 
+  const updateRoute = useCallback(
+    async (routeId, payload) => {
+      const updated = await apiClient.patch(`/routes/${routeId}`, payload);
+      setRoutes((prev) => prev.map((r) => (r.id === routeId ? updated : r)));
+      await Promise.all([fetchOrders(), fetchVehicles()]);
+      return updated;
+    },
+    [fetchOrders, fetchVehicles]
+  );
+
   const updatePointStatus = useCallback(async (routeId, pointId, status) => {
     const updated = await apiClient.patch(`/routes/${routeId}/points/${pointId}`, { status });
     setActiveRoute(updated);
@@ -309,6 +334,7 @@ export function LogisticsProvider({ children }) {
       autoAllocateRoute,
       autoDistributeFleet,
       createRoute,
+      updateRoute,
       updatePointStatus,
       reassignRouteVehicle,
       cancelRoute,
@@ -336,6 +362,7 @@ export function LogisticsProvider({ children }) {
       autoAllocateRoute,
       autoDistributeFleet,
       createRoute,
+      updateRoute,
       updatePointStatus,
       reassignRouteVehicle,
       cancelRoute,

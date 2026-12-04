@@ -34,6 +34,7 @@ export const calculateRouteSchema = z.object({
   orderIds: uniqueOrderIdsSchema,
   routeDate: routeDateSchema,
   departureTime: departureTimeSchema,
+  preserveOrder: z.boolean().default(false),
   warehouseCoords: warehouseCoordsSchema,
 });
 
@@ -42,8 +43,16 @@ export const createRouteSchema = z.object({
   driverId: z.string().uuid('Invalid driver ID format'),
   routeDate: routeDateSchema,
   departureTime: departureTimeSchema,
+  preserveOrder: z.boolean().default(false),
   orderIds: uniqueOrderIdsSchema,
   warehouseCoords: warehouseCoordsSchema,
+});
+
+export const updateRouteSchema = z.object({
+  vehicleId: z.string().uuid('Invalid vehicle ID format').optional(),
+  driverId: z.string().uuid('Invalid driver ID format').optional(),
+  orderIds: uniqueOrderIdsSchema.optional(),
+  warehouseCoords: warehouseCoordsSchema.optional(),
 });
 
 export const autoAllocateSchema = z.object({

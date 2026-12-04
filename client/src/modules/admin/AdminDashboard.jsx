@@ -171,6 +171,15 @@ export function AdminDashboard() {
       fetchStats();
     };
 
+    const handleRouteUpdated = (updatedRoute) => {
+      setRoutes((prevRoutes) =>
+        prevRoutes.map((r) => (r.id === updatedRoute.id ? updatedRoute : r))
+      );
+      setFocusedRoute((prev) =>
+        prev?.id === updatedRoute.id ? updatedRoute : prev
+      );
+    };
+
     const handleRouteCancelled = ({ routeId }) => {
       setRoutes((prevRoutes) => prevRoutes.filter((r) => r.id !== routeId));
       setFocusedRoute((prev) => (prev?.id === routeId ? null : prev));
@@ -196,11 +205,13 @@ export function AdminDashboard() {
     };
 
     socket.on('route:created', handleRouteCreated);
+    socket.on('route:updated', handleRouteUpdated);
     socket.on('route:cancelled', handleRouteCancelled);
     socket.on('order:status_changed', handleStatusChanged);
 
     return () => {
       socket.off('route:created', handleRouteCreated);
+      socket.off('route:updated', handleRouteUpdated);
       socket.off('route:cancelled', handleRouteCancelled);
       socket.off('order:status_changed', handleStatusChanged);
     };
