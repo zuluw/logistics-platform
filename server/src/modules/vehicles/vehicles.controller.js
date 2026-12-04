@@ -31,7 +31,7 @@ export class VehiclesController {
 
   async createVehicle(req, res, next) {
     try {
-      const vehicle = await vehiclesService.createVehicle(req.body);
+      const vehicle = await vehiclesService.createVehicle(req.body, req.user);
       return ApiResponse.created(res, vehicle, 'Vehicle created successfully');
     } catch (error) {
       next(error);
@@ -40,7 +40,7 @@ export class VehiclesController {
 
   async updateVehicle(req, res, next) {
     try {
-      const vehicle = await vehiclesService.updateVehicle(req.params.id, req.body);
+      const vehicle = await vehiclesService.updateVehicle(req.params.id, req.body, req.user);
       return ApiResponse.ok(res, vehicle, 'Vehicle updated successfully');
     } catch (error) {
       next(error);
@@ -49,7 +49,7 @@ export class VehiclesController {
 
   async deleteVehicle(req, res, next) {
     try {
-      await vehiclesService.deleteVehicle(req.params.id);
+      await vehiclesService.deleteVehicle(req.params.id, req.user);
       return ApiResponse.noContent(res);
     } catch (error) {
       next(error);

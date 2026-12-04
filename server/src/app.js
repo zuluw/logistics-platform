@@ -11,6 +11,7 @@ import vehiclesRoutes from './modules/vehicles/vehicles.routes.js';
 import routesRoutes from './modules/routes/routes.routes.js';
 import analyticsRoutes from './modules/analytics/analytics.routes.js';
 import usersRoutes from './modules/users/users.routes.js';
+import auditRoutes from './modules/audit/audit.routes.js';
 
 const app = express();
 
@@ -29,6 +30,7 @@ app.use('/api/vehicles', vehiclesRoutes);
 app.use('/api/routes', routesRoutes);
 app.use('/api/analytics', analyticsRoutes);
 app.use('/api/users', usersRoutes);
+app.use('/api/audit', auditRoutes);
 
 app.use((req, res, next) => {
   next(ApiError.notFound(`Route ${req.method} ${req.originalUrl} was not found`));

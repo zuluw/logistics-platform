@@ -3,6 +3,7 @@ import { ApiError } from '../../common/errors/apiError.js';
 import { osrmService } from '../../services/osrm.service.js';
 import { socketService } from '../../services/socket.service.js';
 import { mailService } from '../../services/mail.service.js';
+import { auditService } from '../audit/audit.service.js';
 
 const DEFAULT_WAREHOUSE_COORDS = {
   latitude: 53.8961,
@@ -624,6 +625,7 @@ export class RoutesService {
       orderIds,
       warehouseCoords = DEFAULT_WAREHOUSE_COORDS,
     },
+    actor = null,
   ) {
     const { orders, effectiveRouteDateStr } = await resolveAndValidate(
       vehicleId,
@@ -701,12 +703,26 @@ export class RoutesService {
     socketService.emitToDriver(driverId, 'route:assigned', enrichedRoute);
     socketService.emitToDispatchers('route:created', enrichedRoute);
 
+    await auditService.log({
+      actor: actor || { id: dispatcherId },
+      action: 'ROUTE_CREATED',
+      entityType: 'ROUTE',
+      entityId: enrichedRoute.id,
+      details: {
+        vehicleId,
+        driverId,
+        stopsCount: orderedOrders.length,
+        totalDistanceKm: enrichedRoute.totalDistanceKm,
+      },
+    });
+
     return enrichedRoute;
   }
 
   async updateRoute(
     routeId,
     { vehicleId, driverId, orderIds, warehouseCoords = DEFAULT_WAREHOUSE_COORDS },
+    actor = null,
   ) {
     const existingRoute = await prisma.route.findUnique({
       where: { id: routeId },
@@ -911,6 +927,19 @@ export class RoutesService {
 
     socketService.emitToDispatchers('route:updated', enrichedRoute);
 
+    await auditService.log({
+      actor,
+      action: 'ROUTE_UPDATED',
+      entityType: 'ROUTE',
+      entityId: enrichedRoute.id,
+      details: {
+        vehicleId: targetVehicleId,
+        driverId: targetDriverId,
+        stopsCount: orderedOrders.length,
+        totalDistanceKm: enrichedRoute.totalDistanceKm,
+      },
+    });
+
     return enrichedRoute;
   }
 
@@ -939,7 +968,7 @@ export class RoutesService {
     return routes.map(attachSteps);
   }
 
-  async updatePointStatus(driverId, routeId, pointId, status) {
+  async updatePointStatus(driverId, routeId, pointId, status, actor = null) {
     const route = await prisma.route.findUnique({
       where: { id: routeId },
       include: {
@@ -1048,6 +1077,19 @@ export class RoutesService {
       deliveryNotification,
     });
 
+    await auditService.log({
+      actor: actor || { id: driverId },
+      action: 'ROUTE_POINT_STATUS_UPDATED',
+      entityType: 'ROUTE',
+      entityId: routeId,
+      details: {
+        pointId,
+        orderId: point.orderId,
+        status,
+        routeCompleted,
+      },
+    });
+
     const updated = await prisma.route.findUnique({
       where: { id: routeId },
       include: ROUTE_INCLUDE,
@@ -1059,7 +1101,7 @@ export class RoutesService {
     };
   }
 
-  async reassignRouteVehicle(routeId, newVehicleId) {
+  async reassignRouteVehicle(routeId, newVehicleId, actor = null) {
     const route = await prisma.route.findUnique({
       where: { id: routeId },
       include: {
@@ -1139,10 +1181,21 @@ export class RoutesService {
     socketService.emitToDriver(enrichedRoute.driverId, 'route:vehicle_updated', enrichedRoute);
     socketService.emitToDispatchers('route:updated', enrichedRoute);
 
+    await auditService.log({
+      actor,
+      action: 'ROUTE_VEHICLE_REASSIGNED',
+      entityType: 'ROUTE',
+      entityId: routeId,
+      details: {
+        previousVehicleId: route.vehicleId,
+        newVehicleId,
+      },
+    });
+
     return enrichedRoute;
   }
 
-  async cancelRoute(routeId) {
+  async cancelRoute(routeId, actor = null) {
     const route = await prisma.route.findUnique({
       where: { id: routeId },
       include: {
@@ -1214,6 +1267,18 @@ export class RoutesService {
 
     socketService.emitToDriver(route.driverId, 'route:cancelled', { routeId });
     socketService.emitToDispatchers('route:cancelled', { routeId });
+
+    await auditService.log({
+      actor,
+      action: 'ROUTE_CANCELLED',
+      entityType: 'ROUTE',
+      entityId: routeId,
+      details: {
+        vehicleId: route.vehicleId,
+        removed: !hasDeliveredPoints,
+        resetOrdersCount: nonDeliveredOrderIds.length,
+      },
+    });
 
     return {
       routeId,

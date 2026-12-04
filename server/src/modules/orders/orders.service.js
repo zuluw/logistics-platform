@@ -1,6 +1,7 @@
 import { prisma } from '../../config/prisma.js';
 import { ApiError } from '../../common/errors/apiError.js';
 import { geocodingService } from '../../services/geocoding.service.js';
+import { auditService } from '../audit/audit.service.js';
 
 function normalizeDateOnly(dateValue) {
   if (!dateValue) return null;
@@ -66,7 +67,7 @@ export class OrdersService {
     return order;
   }
 
-  async createOrder(data) {
+  async createOrder(data, actor = null) {
     let deliveryAddress = data.deliveryAddress?.trim() || '';
     let latitude = data.latitude;
     let longitude = data.longitude;
@@ -92,7 +93,7 @@ export class OrdersService {
     const customerEmail =
       data.customerEmail && data.customerEmail.trim() ? data.customerEmail.trim() : null;
 
-    return prisma.order.create({
+    const createdOrder = await prisma.order.create({
       data: {
         customerName: data.customerName,
         customerPhone: data.customerPhone,
@@ -108,9 +109,24 @@ export class OrdersService {
         status: 'PENDING',
       },
     });
+
+    await auditService.log({
+      actor,
+      action: 'ORDER_CREATED',
+      entityType: 'ORDER',
+      entityId: createdOrder.id,
+      details: {
+        customerName: createdOrder.customerName,
+        deliveryAddress: createdOrder.deliveryAddress,
+        weightKg: createdOrder.weightKg,
+        volumeM3: createdOrder.volumeM3,
+      },
+    });
+
+    return createdOrder;
   }
 
-  async updateOrder(id, data) {
+  async updateOrder(id, data, actor = null) {
     const order = await this.getOrderById(id);
 
     if (order.routePoint) {
@@ -138,13 +154,27 @@ export class OrdersService {
       payload.longitude = geo.longitude;
     }
 
-    return prisma.order.update({
+    const updatedOrder = await prisma.order.update({
       where: { id },
       data: payload,
     });
+
+    await auditService.log({
+      actor,
+      action: 'ORDER_UPDATED',
+      entityType: 'ORDER',
+      entityId: updatedOrder.id,
+      details: {
+        customerName: updatedOrder.customerName,
+        deliveryAddress: updatedOrder.deliveryAddress,
+        status: updatedOrder.status,
+      },
+    });
+
+    return updatedOrder;
   }
 
-  async deleteOrder(id) {
+  async deleteOrder(id, actor = null) {
     const order = await prisma.order.findUnique({
       where: { id },
       include: { routePoint: true },
@@ -158,7 +188,20 @@ export class OrdersService {
       throw ApiError.badRequest('Cannot delete an order that is already assigned to a route');
     }
 
-    return prisma.order.delete({ where: { id } });
+    const deleted = await prisma.order.delete({ where: { id } });
+
+    await auditService.log({
+      actor,
+      action: 'ORDER_DELETED',
+      entityType: 'ORDER',
+      entityId: id,
+      details: {
+        customerName: order.customerName,
+        deliveryAddress: order.deliveryAddress,
+      },
+    });
+
+    return deleted;
   }
 }
 

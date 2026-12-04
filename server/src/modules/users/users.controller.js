@@ -11,10 +11,19 @@ export class UsersController {
     }
   }
 
+  async createUser(req, res, next) {
+    try {
+      const createdUser = await usersService.createUser(req.user, req.body);
+      return ApiResponse.created(res, createdUser, 'User created successfully');
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async updateUserRole(req, res, next) {
     try {
       const updatedUser = await usersService.updateUserRole(
-        req.user.id,
+        req.user,
         req.params.id,
         req.body.role
       );
@@ -26,7 +35,7 @@ export class UsersController {
 
   async deleteUser(req, res, next) {
     try {
-      await usersService.deleteUser(req.user.id, req.params.id);
+      await usersService.deleteUser(req.user, req.params.id);
       return ApiResponse.noContent(res);
     } catch (error) {
       next(error);

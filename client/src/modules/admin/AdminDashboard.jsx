@@ -5,6 +5,7 @@ import { apiClient } from '../../api/client.js';
 import { Button, Card, Modal, ProfileModal } from '../../components/index.js';
 import { InteractiveMap } from '../../components/Map/InteractiveMap.jsx';
 import { DispatcherDashboard } from '../dispatcher/DispatcherDashboard.jsx';
+import { CreateUserModal } from './CreateUserModal.jsx';
 import {
   Users,
   ShieldCheck,
@@ -19,6 +20,8 @@ import {
   ChevronRight,
   ShieldAlert,
   UserCog,
+  UserPlus,
+  ClipboardList,
   X,
   Route as RouteIcon,
   MapPin,
@@ -51,6 +54,17 @@ function formatDuration(min) {
   return remaining > 0 ? `${hours}h ${remaining}m` : `${hours}h`;
 }
 
+function formatAuditDetails(details) {
+  if (!details || typeof details !== 'object') return null;
+  const entries = Object.entries(details).filter(
+    ([, val]) => val !== null && val !== undefined && val !== ''
+  );
+  if (entries.length === 0) return null;
+  return entries
+    .map(([key, val]) => `${key}: ${typeof val === 'object' ? JSON.stringify(val) : String(val)}`)
+    .join(' | ');
+}
+
 export function AdminDashboard() {
   const { user: currentUser, logout } = useAuth();
   const { socket, isConnected } = useSocket();
@@ -62,6 +76,7 @@ export function AdminDashboard() {
   const [users, setUsers] = useState([]);
   const [meta, setMeta] = useState({ total: 0, page: 1, limit: 10, totalPages: 1 });
   const [stats, setStats] = useState({ totalUsers: 0, dispatchersCount: 0, driversCount: 0 });
+  const [isCreateUserModalOpen, setIsCreateUserModalOpen] = useState(false);
 
   const [routes, setRoutes] = useState([]);
   const [isRoutesLoading, setIsRoutesLoading] = useState(false);
@@ -69,6 +84,14 @@ export function AdminDashboard() {
   const [resetRouteCandidate, setResetRouteCandidate] = useState(null);
   const [isResettingRoute, setIsResettingRoute] = useState(false);
   const [resetRouteError, setResetRouteError] = useState(null);
+
+  const [auditLogs, setAuditLogs] = useState([]);
+  const [auditMeta, setAuditMeta] = useState({ total: 0, page: 1, limit: 15, totalPages: 1 });
+  const [auditPage, setAuditPage] = useState(1);
+  const [auditEntityFilter, setAuditEntityFilter] = useState('');
+  const [auditSearchQuery, setAuditSearchQuery] = useState('');
+  const [debouncedAuditSearch, setDebouncedAuditSearch] = useState('');
+  const [isAuditLoading, setIsAuditLoading] = useState(false);
 
   const [page, setPage] = useState(1);
   const [roleFilter, setRoleFilter] = useState('');
@@ -93,6 +116,14 @@ export function AdminDashboard() {
     }, 300);
     return () => clearTimeout(timer);
   }, [searchQuery]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedAuditSearch(auditSearchQuery);
+      setAuditPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [auditSearchQuery]);
 
   const fetchStats = useCallback(async () => {
     setIsStatsLoading(true);
@@ -147,6 +178,27 @@ export function AdminDashboard() {
     }
   }, []);
 
+  const fetchAuditLogs = useCallback(async () => {
+    setIsAuditLoading(true);
+    try {
+      const params = new URLSearchParams();
+      params.set('page', String(auditPage));
+      params.set('limit', '15');
+      if (auditEntityFilter) params.set('entityType', auditEntityFilter);
+      if (debouncedAuditSearch.trim()) params.set('search', debouncedAuditSearch.trim());
+
+      const res = await apiClient.get(`/audit?${params.toString()}`);
+      setAuditLogs(res?.data || []);
+      if (res?.meta) {
+        setAuditMeta(res.meta);
+      }
+    } catch (err) {
+      setFeedback({ type: 'error', message: err.message || 'Failed to fetch audit logs' });
+    } finally {
+      setIsAuditLoading(false);
+    }
+  }, [auditPage, auditEntityFilter, debouncedAuditSearch]);
+
   useEffect(() => {
     fetchStats();
   }, [fetchStats]);
@@ -162,6 +214,12 @@ export function AdminDashboard() {
       fetchRoutes();
     }
   }, [fetchRoutes, activeTab]);
+
+  useEffect(() => {
+    if (activeTab === 'audit') {
+      fetchAuditLogs();
+    }
+  }, [fetchAuditLogs, activeTab]);
 
   useEffect(() => {
     if (!socket) return;
@@ -216,6 +274,14 @@ export function AdminDashboard() {
       socket.off('order:status_changed', handleStatusChanged);
     };
   }, [socket, fetchRoutes, fetchStats]);
+
+  const handleUserCreated = async (createdUser) => {
+    setFeedback({
+      type: 'success',
+      message: `Account for ${createdUser.fullName} (${createdUser.role}) created successfully`,
+    });
+    await Promise.all([fetchUsers(), fetchStats()]);
+  };
 
   const handleRoleChange = async (targetUser, newRole) => {
     if (targetUser.id === currentUser?.id) {
@@ -291,6 +357,16 @@ export function AdminDashboard() {
       ADMIN: 'bg-zinc-900 text-zinc-100 border-zinc-700',
       DISPATCHER: 'bg-indigo-50 text-indigo-700 border-indigo-200',
       DRIVER: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    }),
+    []
+  );
+
+  const entityBadgeStyles = useMemo(
+    () => ({
+      USER: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+      ORDER: 'bg-blue-50 text-blue-700 border-blue-200',
+      VEHICLE: 'bg-amber-50 text-amber-700 border-amber-200',
+      ROUTE: 'bg-emerald-50 text-emerald-700 border-emerald-200',
     }),
     []
   );
@@ -380,6 +456,19 @@ export function AdminDashboard() {
               </span>
             )}
           </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('audit')}
+            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+              activeTab === 'audit'
+                ? 'bg-white text-zinc-900 shadow-2xs'
+                : 'text-zinc-600 hover:text-zinc-900'
+            }`}
+          >
+            <ClipboardList className="h-3.5 w-3.5" />
+            <span>Audit Log</span>
+          </button>
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
@@ -446,28 +535,39 @@ export function AdminDashboard() {
         </div>
       </header>
 
-      <div className="md:hidden bg-zinc-100 border-b border-zinc-200 p-2 flex gap-2 shrink-0">
+      <div className="md:hidden bg-zinc-100 border-b border-zinc-200 p-2 flex gap-1.5 shrink-0">
         <button
           type="button"
           onClick={() => setActiveTab('users')}
-          className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold text-center transition-all cursor-pointer ${
+          className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-semibold text-center transition-all cursor-pointer ${
             activeTab === 'users'
               ? 'bg-white text-zinc-900 shadow-2xs'
               : 'text-zinc-600'
           }`}
         >
-          User Management
+          Users
         </button>
         <button
           type="button"
           onClick={() => setActiveTab('routes')}
-          className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold text-center transition-all cursor-pointer ${
+          className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-semibold text-center transition-all cursor-pointer ${
             activeTab === 'routes'
               ? 'bg-white text-zinc-900 shadow-2xs'
               : 'text-zinc-600'
           }`}
         >
-          Route Monitor ({routes.length})
+          Routes ({routes.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('audit')}
+          className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-semibold text-center transition-all cursor-pointer ${
+            activeTab === 'audit'
+              ? 'bg-white text-zinc-900 shadow-2xs'
+              : 'text-zinc-600'
+          }`}
+        >
+          Audit Log
         </button>
       </div>
 
@@ -576,7 +676,7 @@ export function AdminDashboard() {
                 </div>
               </div>
 
-              <div className="flex items-center gap-3 shrink-0">
+              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
                 <select
                   value={roleFilter}
                   onChange={(e) => {
@@ -603,6 +703,15 @@ export function AdminDashboard() {
                   className="border-zinc-300"
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
+                </Button>
+
+                <Button
+                  size="sm"
+                  onClick={() => setIsCreateUserModalOpen(true)}
+                  className="flex items-center gap-1.5 bg-zinc-900 hover:bg-zinc-800 text-white text-xs py-2 px-3 shadow-2xs"
+                >
+                  <UserPlus className="h-3.5 w-3.5" />
+                  <span>Add User</span>
                 </Button>
               </div>
             </div>
@@ -762,6 +871,233 @@ export function AdminDashboard() {
                   size="sm"
                   disabled={page >= meta.totalPages || isLoading}
                   onClick={() => setPage((p) => Math.min(meta.totalPages, p + 1))}
+                  className="gap-1 px-3 py-1 text-xs border-zinc-300"
+                >
+                  <span>Next</span>
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            </div>
+          </div>
+        </main>
+      ) : activeTab === 'audit' ? (
+        <main className="flex-1 min-h-0 overflow-y-auto max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
+          {feedback && (
+            <div
+              className={`flex items-center justify-between gap-3 px-4 py-3 rounded-xl border text-sm transition-all ${
+                feedback.type === 'success'
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                  : 'bg-rose-50 text-rose-800 border-rose-200'
+              }`}
+            >
+              <div className="flex items-center gap-2.5">
+                {feedback.type === 'success' ? (
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                ) : (
+                  <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
+                )}
+                <span className="font-medium">{feedback.message}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFeedback(null)}
+                className="p-1 rounded-md hover:bg-black/5 transition-colors cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
+          <div className="rounded-xl border border-zinc-200 bg-white shadow-2xs overflow-hidden">
+            <div className="p-5 border-b border-zinc-200 flex flex-col sm:flex-row gap-4 items-stretch sm:items-center justify-between bg-white">
+              <div className="flex flex-1 items-center gap-3 max-w-md">
+                <div className="relative w-full">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-400" />
+                  <input
+                    type="text"
+                    value={auditSearchQuery}
+                    onChange={(e) => setAuditSearchQuery(e.target.value)}
+                    placeholder="Search by actor, action or entity ID..."
+                    className="w-full pl-9 pr-8 py-2 rounded-lg border border-zinc-300 text-sm placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900 transition-colors"
+                  />
+                  {auditSearchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setAuditSearchQuery('')}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-zinc-600 cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3 shrink-0">
+                <select
+                  value={auditEntityFilter}
+                  onChange={(e) => {
+                    setAuditEntityFilter(e.target.value);
+                    setAuditPage(1);
+                  }}
+                  className="py-2 px-3 rounded-lg border border-zinc-300 bg-white text-xs font-medium text-zinc-700 focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900 cursor-pointer"
+                >
+                  <option value="">All Entities</option>
+                  <option value="USER">Users</option>
+                  <option value="ORDER">Orders</option>
+                  <option value="VEHICLE">Vehicles</option>
+                  <option value="ROUTE">Routes</option>
+                </select>
+
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={fetchAuditLogs}
+                  isLoading={isAuditLoading}
+                  title="Refresh Audit Log"
+                  className="border-zinc-300"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-zinc-200 bg-zinc-50/80 text-[11px] font-semibold text-zinc-500 uppercase tracking-wider">
+                    <th className="py-3 px-5">Timestamp</th>
+                    <th className="py-3 px-5">Actor</th>
+                    <th className="py-3 px-5">Action</th>
+                    <th className="py-3 px-5">Entity</th>
+                    <th className="py-3 px-5">Details</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-200 text-sm">
+                  {isAuditLoading && auditLogs.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-12 text-center text-zinc-400">
+                        <div className="flex flex-col items-center justify-center gap-2">
+                          <RefreshCw className="h-5 w-5 animate-spin text-zinc-400" />
+                          <span className="text-xs font-medium">Loading audit events...</span>
+                        </div>
+                      </td>
+                    </tr>
+                  ) : auditLogs.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-12 text-center text-zinc-500">
+                        <div className="flex flex-col items-center justify-center gap-2">
+                          <ClipboardList className="h-8 w-8 text-zinc-300" />
+                          <span className="text-sm font-semibold text-zinc-700">No audit events recorded</span>
+                          <p className="text-xs text-zinc-400">System actions will appear here automatically</p>
+                        </div>
+                      </td>
+                    </tr>
+                  ) : (
+                    auditLogs.map((log) => {
+                      const actorName = log.user?.fullName || log.actorName || log.actorEmail || 'System';
+                      const actorEmail = log.user?.email || log.actorEmail;
+                      const actorRole = log.user?.role || log.actorRole;
+                      const detailsText = formatAuditDetails(log.details);
+
+                      return (
+                        <tr key={log.id} className="hover:bg-zinc-50/70 transition-colors">
+                          <td className="py-3.5 px-5 text-xs text-zinc-500 whitespace-nowrap font-mono">
+                            {new Date(log.createdAt).toLocaleString('en-US', {
+                              month: 'short',
+                              day: 'numeric',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                              second: '2-digit',
+                            })}
+                          </td>
+
+                          <td className="py-3.5 px-5">
+                            <div className="flex items-center gap-2">
+                              <div>
+                                <div className="text-xs font-semibold text-zinc-900">{actorName}</div>
+                                {actorEmail && actorEmail !== actorName && (
+                                  <div className="text-[11px] text-zinc-500">{actorEmail}</div>
+                                )}
+                              </div>
+                              {actorRole && (
+                                <span
+                                  className={`inline-flex items-center px-1.5 py-0.2 rounded-full text-[10px] font-semibold border ${
+                                    roleBadgeStyles[actorRole] ||
+                                    'bg-zinc-100 text-zinc-700 border-zinc-200'
+                                  }`}
+                                >
+                                  {actorRole}
+                                </span>
+                              )}
+                            </div>
+                          </td>
+
+                          <td className="py-3.5 px-5">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-mono font-semibold bg-zinc-100 text-zinc-800 border border-zinc-200">
+                              {log.action}
+                            </span>
+                          </td>
+
+                          <td className="py-3.5 px-5">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                                  entityBadgeStyles[log.entityType] ||
+                                  'bg-zinc-100 text-zinc-700 border-zinc-200'
+                                }`}
+                              >
+                                {log.entityType}
+                              </span>
+                              {log.entityId && (
+                                <span className="text-[11px] font-mono text-zinc-500" title={log.entityId}>
+                                  {log.entityId.slice(0, 8)}
+                                </span>
+                              )}
+                            </div>
+                          </td>
+
+                          <td className="py-3.5 px-5 text-xs text-zinc-600 max-w-md">
+                            {detailsText ? (
+                              <span className="break-words">{detailsText}</span>
+                            ) : (
+                              <span className="text-zinc-400">—</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="p-4 border-t border-zinc-200 bg-zinc-50/50 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-zinc-500">
+              <div>
+                Showing <span className="font-semibold text-zinc-800">{auditLogs.length}</span> of{' '}
+                <span className="font-semibold text-zinc-800">{auditMeta.total}</span> audit events
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={auditPage <= 1 || isAuditLoading}
+                  onClick={() => setAuditPage((p) => Math.max(1, p - 1))}
+                  className="gap-1 px-3 py-1 text-xs border-zinc-300"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  <span>Previous</span>
+                </Button>
+
+                <span className="px-2 font-medium text-zinc-700">
+                  Page {auditMeta.page} of {auditMeta.totalPages}
+                </span>
+
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={auditPage >= auditMeta.totalPages || isAuditLoading}
+                  onClick={() => setAuditPage((p) => Math.min(auditMeta.totalPages, p + 1))}
                   className="gap-1 px-3 py-1 text-xs border-zinc-300"
                 >
                   <span>Next</span>
@@ -1053,6 +1389,12 @@ export function AdminDashboard() {
           </div>
         </div>
       )}
+
+      <CreateUserModal
+        isOpen={isCreateUserModalOpen}
+        onClose={() => setIsCreateUserModalOpen(false)}
+        onSuccess={handleUserCreated}
+      />
 
       <Modal
         isOpen={Boolean(deleteCandidate)}
