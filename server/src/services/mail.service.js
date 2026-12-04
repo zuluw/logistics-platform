@@ -30,14 +30,14 @@ class MailService {
   }
 
   async initTransport() {
-    if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) {
+    if (env.SMTP_HOST && env.SMTP_USER && env.SMTP_PASS) {
       this.transporter = nodemailer.createTransport({
-        host: process.env.SMTP_HOST,
-        port: Number(process.env.SMTP_PORT) || 587,
-        secure: process.env.SMTP_SECURE === 'true' || Number(process.env.SMTP_PORT) === 465,
+        host: env.SMTP_HOST,
+        port: env.SMTP_PORT,
+        secure: env.SMTP_SECURE === 'true' || env.SMTP_PORT === 465,
         auth: {
-          user: process.env.SMTP_USER,
-          pass: process.env.SMTP_PASS,
+          user: env.SMTP_USER,
+          pass: env.SMTP_PASS,
         },
       });
       return this.transporter;
@@ -55,6 +55,16 @@ class MailService {
     });
 
     return this.transporter;
+  }
+
+  getFromAddress() {
+    if (env.SMTP_FROM) {
+      return env.SMTP_FROM;
+    }
+    if (env.SMTP_USER) {
+      return `"Logistics Platform" <${env.SMTP_USER}>`;
+    }
+    return '"Logistics Platform" <no-reply@logistics.platform>';
   }
 
   async sendPasswordResetEmail(toEmail, resetToken) {
@@ -100,20 +110,25 @@ class MailService {
 </body>
 </html>`;
 
-    const info = await transporter.sendMail({
-      from: process.env.SMTP_FROM || '"Logistics Platform" <no-reply@logistics.platform>',
-      to: toEmail,
-      subject: 'Reset Your Password - Logistics Platform',
-      text: `Reset your password by following this link: ${resetUrl}`,
-      html,
-    });
+    try {
+      const info = await transporter.sendMail({
+        from: this.getFromAddress(),
+        to: toEmail,
+        subject: 'Reset Your Password - Logistics Platform',
+        text: `Reset your password by following this link: ${resetUrl}`,
+        html,
+      });
 
-    const previewUrl = nodemailer.getTestMessageUrl(info) || null;
-    if (previewUrl) {
-      console.log('Preview URL: ' + previewUrl);
+      const previewUrl = nodemailer.getTestMessageUrl(info) || null;
+      if (previewUrl) {
+        console.log('Preview URL: ' + previewUrl);
+      }
+
+      return { info, previewUrl };
+    } catch (error) {
+      console.error('SMTP sendPasswordResetEmail failed:', error.message);
+      throw error;
     }
-
-    return { info, previewUrl };
   }
 
   async sendDeliveryConfirmationEmail(toEmail, orderDetails) {
@@ -187,20 +202,25 @@ class MailService {
 </body>
 </html>`;
 
-    const info = await transporter.sendMail({
-      from: process.env.SMTP_FROM || '"Logistics Platform" <no-reply@logistics.platform>',
-      to: toEmail,
-      subject: 'Delivery Confirmation - Order Delivered',
-      text: `Hello ${customerName}, your delivery to ${deliveryAddress} was completed at ${formattedTime} by ${courierName}.`,
-      html,
-    });
+    try {
+      const info = await transporter.sendMail({
+        from: this.getFromAddress(),
+        to: toEmail,
+        subject: 'Delivery Confirmation - Order Delivered',
+        text: `Hello ${customerName}, your delivery to ${deliveryAddress} was completed at ${formattedTime} by ${courierName}.`,
+        html,
+      });
 
-    const previewUrl = nodemailer.getTestMessageUrl(info) || null;
-    if (previewUrl) {
-      console.log('Preview URL: ' + previewUrl);
+      const previewUrl = nodemailer.getTestMessageUrl(info) || null;
+      if (previewUrl) {
+        console.log('Preview URL: ' + previewUrl);
+      }
+
+      return { info, previewUrl };
+    } catch (error) {
+      console.error('SMTP sendDeliveryConfirmationEmail failed:', error.message);
+      throw error;
     }
-
-    return { info, previewUrl };
   }
 }
 
